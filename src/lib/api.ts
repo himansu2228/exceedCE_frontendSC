@@ -1321,6 +1321,37 @@ export interface ReopenHawaiiCourseResult {
   message: string
 }
 
+export interface HawaiiSubmittedAttendee {
+  id: string
+  licenseNumber: string
+  completionDate: string | null
+  submitStatus: string
+}
+
+export interface UpdateHawaiiCompletionDateResult {
+  success: boolean
+  attendee_id: string
+  license_number?: string
+  previous_completion_date?: string | null
+  completion_date: string
+  message: string
+}
+
+export interface HawaiiEarnedCreditDate {
+  attendee_id: string
+  credit_earned_date: string | null
+  status: 'available' | 'missing' | 'ambiguous'
+}
+
+export interface UpdateHawaiiEarnedCreditDateResult {
+  success: boolean
+  attendee_id: string
+  license_number?: string
+  previous_credit_earned_date?: string | null
+  credit_earned_date: string
+  message: string
+}
+
 export async function getHawaiiPortalCourses(): Promise<{
   courses: HawaiiPortalCourse[]
   closed_count: number
@@ -1335,6 +1366,51 @@ export async function reopenHawaiiCourse(courseId: string): Promise<ReopenHawaii
   return fetchApi<ReopenHawaiiCourseResult>(
     `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/reopen`,
     { method: 'POST' },
+  )
+}
+
+export async function getHawaiiSubmittedAttendees(courseId: string): Promise<{
+  course: HawaiiPortalCourse
+  attendees: HawaiiSubmittedAttendee[]
+}> {
+  return fetchApi<{ course: HawaiiPortalCourse; attendees: HawaiiSubmittedAttendee[] }>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/submitted-attendees`,
+  )
+}
+
+export async function getHawaiiEarnedCreditDates(courseId: string): Promise<{
+  credits: HawaiiEarnedCreditDate[]
+}> {
+  return fetchApi<{ credits: HawaiiEarnedCreditDate[] }>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/earned-credit-dates`,
+  )
+}
+
+export async function updateHawaiiSubmittedCompletionDate(
+  courseId: string,
+  attendeeId: string,
+  completionDate: string,
+): Promise<UpdateHawaiiCompletionDateResult> {
+  return fetchApi<UpdateHawaiiCompletionDateResult>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/attendees/${encodeURIComponent(attendeeId)}/completion-date`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ completionDate }),
+    },
+  )
+}
+
+export async function updateHawaiiEarnedCreditDate(
+  courseId: string,
+  attendeeId: string,
+  creditEarnedDate: string,
+): Promise<UpdateHawaiiEarnedCreditDateResult> {
+  return fetchApi<UpdateHawaiiEarnedCreditDateResult>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/attendees/${encodeURIComponent(attendeeId)}/earned-credit-date`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ creditEarnedDate }),
+    },
   )
 }
 
