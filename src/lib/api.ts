@@ -1588,6 +1588,13 @@ export async function getLogsPaginated(options?: {
 }
 
 // Settings
+export interface NotificationAutomationSetting {
+  enabled: boolean
+  sendToUser: boolean
+  sendToAdmins: boolean
+  customRecipients: string
+}
+
 export interface Settings {
   // ExceedCE
   exceedce_base_url: string
@@ -1615,6 +1622,7 @@ export interface Settings {
   email_on_error: boolean
   email_recipients: string
   email_students_on_report?: boolean
+  notification_automations: Record<string, NotificationAutomationSetting>
 }
 
 export interface NotificationTestEmailResult {
