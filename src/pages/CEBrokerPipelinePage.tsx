@@ -640,6 +640,42 @@ export function CEBrokerPipelinePage({ forcedStateCode }: CEBrokerPipelinePagePr
   const gateDirty = currentGateValue !== null && savedGateValue !== currentGateValue
   const schedulerTzShort = shortTimeZoneName(schedulerForState?.timeZone)
 
+  // One answer to "are real CE submissions being sent?" for scheduled runs. Only the Scheduler
+  // settings (and the saved state switch, if this state has one) decide that; the manual-run
+  // Mode / Dry Run controls above only affect runs started from this page.
+  const automationLiveStatus = (() => {
+    const target = (flow?.stateCode === activeStateCode ? flow.portal?.name : null) || 'the state'
+    if (!schedulerForState) {
+      return { label: 'Loading', tone: 'outline' as const, detail: 'Loading scheduler settings...' }
+    }
+    if (!schedulerForState.enabled) {
+      return {
+        label: 'Not live · Scheduler off',
+        tone: 'secondary' as const,
+        detail: 'No automatic runs. Submissions happen only when someone runs the pipeline from this page with Dry Run off.',
+      }
+    }
+    if (schedulerForState.dryRun) {
+      return {
+        label: 'Not live · Scheduled Dry Run',
+        tone: 'warning' as const,
+        detail: `The scheduler runs ${describeSchedule(schedulerForState.schedule)} ${schedulerTzShort}, but in Dry Run: nothing is submitted to ${target}. Turn Dry Run off in the Scheduler tab to go live.`,
+      }
+    }
+    if (rosterGate && savedGateValue === false) {
+      return {
+        label: `Not live · ${rosterGate.label} off`,
+        tone: 'warning' as const,
+        detail: `The scheduler is set to Live, but the saved ${rosterGate.label} switch is OFF, so scheduled runs stop before submitting. Turn ${rosterGate.label} on in Complete Pipeline Flow and click Save.`,
+      }
+    }
+    return {
+      label: 'LIVE · Submitting',
+      tone: 'destructive' as const,
+      detail: `Scheduled runs (${describeSchedule(schedulerForState.schedule)} ${schedulerTzShort}) submit real CE completions to ${target}.${rosterGate && savedGateValue === undefined ? ` The ${rosterGate.label} switch has never been saved, so the server default applies.` : ''}`,
+    }
+  })()
+
   const handleSaveGate = async () => {
     if (!rosterGate || currentGateValue === null) return
     const code = activeStateCode
@@ -1604,6 +1640,13 @@ export function CEBrokerPipelinePage({ forcedStateCode }: CEBrokerPipelinePagePr
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="space-y-1.5 rounded-md border p-3" data-testid="automation-live-status">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">Automation</span>
+                    <Badge variant={automationLiveStatus.tone}>{automationLiveStatus.label}</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{automationLiveStatus.detail}</p>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Status</span>
                   <Badge variant={isRunning ? 'default' : 'secondary'}>
@@ -1617,17 +1660,20 @@ export function CEBrokerPipelinePage({ forcedStateCode }: CEBrokerPipelinePagePr
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Mode</span>
+                  <span className="text-sm text-muted-foreground" title="Applies only to runs started with the Run button on this page">Manual run mode</span>
                   <Badge variant={mode === 'live' ? 'destructive' : 'outline'}>
                     {mode.toUpperCase()}
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Dry Run</span>
+                  <span className="text-sm text-muted-foreground" title="Applies only to runs started with the Run button on this page">Manual run dry run</span>
                   <Badge variant={dryRun ? 'success' : 'warning'}>
                     {dryRun ? 'Yes' : 'No'}
                   </Badge>
                 </div>
+                <p className="-mt-2 text-xs text-muted-foreground">
+                  Manual run settings affect only runs you start on this page. Scheduled runs follow the Automation status above.
+                </p>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Last Run</span>
                   <span className="text-sm">{formatLastRun()}</span>
@@ -2510,6 +2556,14 @@ export function CEBrokerPipelinePage({ forcedStateCode }: CEBrokerPipelinePagePr
                   {/* Status Panel */}
                   <div className="p-4 border rounded-lg bg-slate-50 space-y-3">
                     <Label className="text-base font-semibold">Scheduler Status</Label>
+
+                    <div className="flex flex-col gap-1 rounded-lg border bg-white p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium">Real CE submissions</span>
+                        <Badge variant={automationLiveStatus.tone} className="text-xs">{automationLiveStatus.label}</Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">{automationLiveStatus.detail}</p>
+                    </div>
                     
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="flex items-center justify-between p-3 bg-white rounded-lg">
@@ -2523,7 +2577,7 @@ export function CEBrokerPipelinePage({ forcedStateCode }: CEBrokerPipelinePagePr
                       </div>
                       
                       <div className="flex items-center justify-between p-3 bg-white rounded-lg">
-                        <span className="text-sm text-muted-foreground">Mode</span>
+                        <span className="text-sm text-muted-foreground">Scheduler mode</span>
                         <Badge 
                           variant={schedulerStatus.dryRun ? 'outline' : 'destructive'}
                           className="text-xs"

@@ -28,9 +28,28 @@ import {
   AlertCircle,
   Mail,
 } from 'lucide-react'
+import { useActiveStateCode } from '@/lib/useActiveStateCode'
 import { getSettings, saveSettings, resetSettings, sendNotificationTestEmail, type NotificationAutomationSetting, type Settings } from '@/lib/api'
 
-const notificationAutomationDefinitions = [
+type NotificationAutomationDefinition = {
+  id: string
+  title: string
+  description: string
+  /** Shown only while one of these states is the Active State; omit for settings that apply to every state. */
+  states?: readonly string[]
+  /** Always on: cannot be switched off from Settings. */
+  required?: boolean
+}
+
+const COURSE_UPLOAD_FAILURE_RECIPIENT = 'info@exceedce.com'
+
+const notificationAutomationDefinitions: readonly NotificationAutomationDefinition[] = [
+  {
+    id: 'course_upload.failed',
+    title: 'Failed CE upload alert (all states)',
+    description: `Sent whenever any state's course completion is not uploaded because of an error, or a pipeline run fails. Always on and always sent to ${COURSE_UPLOAD_FAILURE_RECIPIENT}.`,
+    required: true,
+  },
   { id: 'settings.updated', title: 'Settings changed', description: 'Dashboard configuration change alerts.' },
   { id: 'webhook.course_completed', title: 'Webhook course completed', description: 'Course-completion webhook events.' },
   { id: 'webhook.error', title: 'Webhook processing failed', description: 'Errors while processing a course-completion webhook.' },
@@ -38,27 +57,35 @@ const notificationAutomationDefinitions = [
   { id: 'process.uncaught_exception', title: 'Uncaught process exception', description: 'Uncaught application exceptions.' },
   { id: 'pipeline.started', title: 'Pipeline started', description: 'Manually started pipeline runs.' },
   { id: 'pipeline.cancelled', title: 'Pipeline cancelled', description: 'Cancelled pipeline runs.' },
-  { id: 'pipeline.completed', title: 'Pipeline completed report', description: 'Completion reports for manual pipeline runs.' },
-  { id: 'pipeline.error', title: 'Pipeline failed', description: 'Pipeline errors and upload failures.' },
-  { id: 'roster_pipeline.selected_completed', title: 'Selected roster run report', description: 'Completion reports for selected roster entries.' },
-  { id: 'roster_pipeline.selected_error', title: 'Selected roster run failed', description: 'Errors for selected roster entries.' },
+  { id: 'pipeline.completed', title: 'Pipeline completed report', description: 'Reports for manual pipeline runs without failures (runs with failures send the failed CE upload alert).' },
+  { id: 'roster_pipeline.selected_completed', title: 'Selected roster run report', description: 'Reports for selected roster entries without failures.' },
   { id: 'roster_pipeline.started', title: 'Roster pipeline started', description: 'Manually started roster pipeline runs.' },
-  { id: 'roster_pipeline.completed', title: 'Roster pipeline completed report', description: 'Completion reports for manually started roster runs.' },
-  { id: 'roster_pipeline.error', title: 'Roster pipeline failed', description: 'Roster pipeline errors and upload failures.' },
+  { id: 'roster_pipeline.completed', title: 'Roster pipeline completed report', description: 'Reports for manually started roster runs without failures.' },
   { id: 'roster_pipeline.course_reopened', title: 'Course reopened', description: 'Course reopening events.' },
-  { id: 'scheduler.pipeline_started', title: 'Scheduled pipeline started', description: 'Background scheduled pipeline runs.' },
-  { id: 'scheduler.pipeline_completed', title: 'Scheduled pipeline report', description: 'Completion reports for scheduled pipeline runs.' },
-  { id: 'scheduler.pipeline_error', title: 'Scheduled pipeline failed', description: 'Background pipeline errors and upload failures.' },
+  { id: 'scheduler.pipeline_completed', title: 'Scheduler "Run now" report', description: 'Reports for scheduler runs started with Run now. Scheduled runs email only when an upload fails.' },
   { id: 'instructor.class_roster', title: 'Instructor class roster', description: 'Instructor class roster emails with workbook attachments.' },
-  { id: 'nc.class_roster', title: 'North Carolina class roster', description: 'North Carolina instructor roster emails.' },
+  { id: 'nc.class_roster', title: 'North Carolina class roster', description: 'North Carolina instructor roster emails.', states: ['NC'] },
   { id: 'sales.partner_reconciliation_report', title: 'Partner reconciliation report', description: 'Scheduled partner reconciliation workbooks.' },
   { id: 'student_ce_reported', title: 'Student CE reported', description: 'Student notices after successful live CE reporting.' },
-  { id: 'nv_roster_submission', title: 'Nevada roster submission', description: 'Nevada Real Estate Division roster filing emails.' },
-  { id: 'nv_evaluation_submission', title: 'Nevada evaluation submission', description: 'Nevada Form 612D evaluation emails.' },
-] as const
+  { id: 'nv_roster_submission', title: 'Nevada roster submission', description: 'Nevada Real Estate Division roster filing emails.', states: ['NV'] },
+  { id: 'nv_evaluation_submission', title: 'Nevada evaluation submission', description: 'Nevada Form 612D evaluation emails.', states: ['NV'] },
+]
+
+const requiredAutomationIds = new Set(
+  notificationAutomationDefinitions.filter(({ required }) => required).map(({ id }) => id),
+)
+
+// Older event types the server still stores; their emails are now covered by the rows above.
+const legacyNotificationAutomationIds = [
+  'pipeline.error',
+  'roster_pipeline.selected_error',
+  'roster_pipeline.error',
+  'scheduler.pipeline_started',
+  'scheduler.pipeline_error',
+]
 
 const defaultNotificationAutomations = Object.fromEntries(
-  notificationAutomationDefinitions.map(({ id }) => [id, {
+  [...notificationAutomationDefinitions.map(({ id }) => id), ...legacyNotificationAutomationIds].map((id) => [id, {
     enabled: id !== 'student_ce_reported',
     sendToUser: true,
     sendToAdmins: false,
@@ -89,6 +116,11 @@ const defaultSettings: Settings = {
 }
 
 export function SettingsPage() {
+  const activeStateCode = useActiveStateCode()
+  const visibleNotificationAutomations = notificationAutomationDefinitions.filter(
+    ({ states }) => !states || states.includes(activeStateCode),
+  )
+  const hiddenStateAutomationCount = notificationAutomationDefinitions.length - visibleNotificationAutomations.length
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
@@ -198,7 +230,9 @@ export function SettingsPage() {
         ? { email_students_on_report: changes.enabled }
         : {}),
       notification_automations: {
-        ...defaultNotificationAutomations,
+        // Required alerts are filled in by the server; leaving them out keeps saves working
+        // against a server that does not know them yet.
+        ...Object.fromEntries(Object.entries(defaultNotificationAutomations).filter(([id]) => !requiredAutomationIds.has(id))),
         ...current.notification_automations,
         [eventType]: {
           ...(current.notification_automations?.[eventType] || defaultNotificationAutomations[eventType]),
@@ -528,20 +562,27 @@ export function SettingsPage() {
                   <h3 className="text-sm font-semibold">Individual email automations</h3>
                   <p className="text-xs text-muted-foreground">
                     Switch off a specific email type or adjust recipients. Save settings to apply your changes.
+                    {hiddenStateAutomationCount > 0 && (
+                      <> Showing settings for {activeStateCode} and all states; {hiddenStateAutomationCount} setting{hiddenStateAutomationCount === 1 ? '' : 's'} for other states {hiddenStateAutomationCount === 1 ? 'is' : 'are'} hidden.</>
+                    )}
                   </p>
                 </div>
                 <div className="space-y-2">
-                  {notificationAutomationDefinitions.map(({ id, title, description }) => {
+                  {visibleNotificationAutomations.map(({ id, title, description, required }) => {
                     const automation = config.notification_automations?.[id] || defaultNotificationAutomations[id]
                     return (
-                      <div key={id} className="rounded-md border p-3">
+                      <div key={id} className={`rounded-md border p-3 ${required ? 'border-red-200 bg-red-50/40' : ''}`}>
                         <div className="flex items-center justify-between gap-3">
                           <div className="space-y-0.5">
-                            <Label>{title}</Label>
+                            <div className="flex items-center gap-2">
+                              <Label>{title}</Label>
+                              {required && <Badge variant="outline" className="border-red-300 text-[10px] text-red-700">Always on</Badge>}
+                            </div>
                             <p className="text-xs text-muted-foreground">{description}</p>
                           </div>
                           <Switch
-                            checked={automation.enabled}
+                            checked={required ? true : automation.enabled}
+                            disabled={required}
                             onCheckedChange={(enabled) => updateAutomation(id, { enabled })}
                             aria-label={`Enable ${title}`}
                           />

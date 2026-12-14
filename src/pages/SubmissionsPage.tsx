@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -92,8 +92,12 @@ export function SubmissionsPage() {
   const [submissions, setSubmissions] = useState<SubmissionEntry[]>([])
   const [completedEntries, setCompletedEntries] = useState<CompletedEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const latestRequestId = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [completedFallbackNotice, setCompletedFallbackNotice] = useState<string | null>(null)
+  // searchInput follows every keystroke; searchTerm (what we query with) updates after typing pauses.
+  const [searchInput, setSearchInput] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [_selectedSubmission, setSelectedSubmission] = useState<SubmissionEntry | null>(null)
@@ -282,7 +286,8 @@ export function SubmissionsPage() {
     }
   }
 
-  const fetchSubmissionsPage = async (loadCompleted = false) => {
+  const fetchSubmissionsPage = async () => {
+    const requestId = ++latestRequestId.current
     try {
       setLoading(true)
       setError(null)
@@ -292,29 +297,41 @@ export function SubmissionsPage() {
         search: searchTerm.trim() || undefined,
         status: statusFilter,
       })
+      // Ignore responses that arrive after a newer search/page request.
+      if (requestId !== latestRequestId.current) return
 
       setSubmissions(submissionResult.items)
       setTotalSubmissions(submissionResult.total)
       setTotalPages(submissionResult.totalPages)
-
-      if (loadCompleted) {
-        // Keep enrichments decoupled so submission data never waits on heavy completed lookups.
-        void enrichFromCompletedEntries()
-      }
     } catch (err) {
+      if (requestId !== latestRequestId.current) return
       setError(err instanceof Error ? err.message : 'Failed to fetch submissions')
     } finally {
-      setLoading(false)
+      if (requestId === latestRequestId.current) {
+        setLoading(false)
+        setHasLoaded(true)
+      }
     }
   }
 
+  // Wait until the user pauses typing before searching, so a full name can be typed in one go.
   useEffect(() => {
-    void fetchSubmissionsPage(true)
+    const next = searchInput.trim()
+    if (next === searchTerm.trim()) return
+    const timer = window.setTimeout(() => {
+      setSearchTerm(next)
+      setPage(1)
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
+  useEffect(() => {
+    // Keep enrichments decoupled so submission data never waits on heavy completed lookups.
+    void enrichFromCompletedEntries()
   }, [])
-    useEffect(() => {
-    if (!loading) {
-      void fetchSubmissionsPage(false)
-    }
+
+  useEffect(() => {
+    void fetchSubmissionsPage()
   }, [page, perPage, searchTerm, statusFilter, tenant.stateCode])
 
 
@@ -427,7 +444,8 @@ export function SubmissionsPage() {
     },
   ]
 
-  if (loading) {
+  // Full-page spinner only on the first load; later searches refresh the table in place.
+  if (loading && !hasLoaded) {
     return (
       <div className="flex items-center justify-center h-64">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -436,7 +454,7 @@ export function SubmissionsPage() {
     )
   }
 
-  if (error) {
+  if (error && !hasLoaded) {
     return (
       <div className="flex flex-col items-center justify-center h-64 space-y-4">
         <XCircle className="h-12 w-12 text-red-500" />
@@ -451,6 +469,11 @@ export function SubmissionsPage() {
       {completedFallbackNotice && (
         <Alert>
           <AlertDescription>{completedFallbackNotice}</AlertDescription>
+        </Alert>
+      )}
+      {error && hasLoaded && (
+        <Alert variant="destructive">
+          <AlertDescription>Could not refresh submissions: {error}. Showing the last loaded results.</AlertDescription>
         </Alert>
       )}
 
@@ -493,14 +516,20 @@ export function SubmissionsPage() {
               <div className="relative w-64">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Search submissions..."
-                  value={searchTerm}
-                  onChange={(e) => {
-                    setSearchTerm(e.target.value)
-                    setPage(1)
+                  placeholder="Search name, email, license..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setSearchTerm(searchInput.trim())
+                      setPage(1)
+                    }
                   }}
-                  className="pl-9"
+                  className="pl-9 pr-9"
                 />
+                {loading && hasLoaded && (
+                  <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-label="Searching" />
+                )}
               </div>
               <Button 
                 variant="outline" 

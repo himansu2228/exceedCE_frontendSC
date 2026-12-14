@@ -802,8 +802,23 @@ export interface DashboardUserListItem {
 }
 
 // Dashboard
-export async function getDashboardStats(): Promise<DashboardStats> {
-  return fetchApi<DashboardStats>('/dashboard/stats')
+// Optional inclusive YYYY-MM-DD range for the Dashboard tab; submissions are dated by when they were reported.
+export interface DashboardDateRange {
+  fromDate?: string
+  toDate?: string
+}
+
+function dashboardRangeQuery(range?: DashboardDateRange, extra: Record<string, string | number> = {}): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(extra)) params.set(key, String(value))
+  if (range?.fromDate) params.set('fromDate', range.fromDate)
+  if (range?.toDate) params.set('toDate', range.toDate)
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
+
+export async function getDashboardStats(range?: DashboardDateRange): Promise<DashboardStats> {
+  return fetchApi<DashboardStats>(`/dashboard/stats${dashboardRangeQuery(range)}`)
 }
 
 // Courses
@@ -1030,8 +1045,8 @@ export interface RecentActivity {
   error_message: string | null
 }
 
-export async function getRecentActivity(limit: number = 10): Promise<RecentActivity[]> {
-  return fetchApi<RecentActivity[]>(`/submissions/recent?limit=${limit}`)
+export async function getRecentActivity(limit: number = 10, range?: DashboardDateRange): Promise<RecentActivity[]> {
+  return fetchApi<RecentActivity[]>(`/submissions/recent${dashboardRangeQuery(range, { limit })}`)
 }
 
 // Submission trends
@@ -1042,8 +1057,8 @@ export interface SubmissionTrend {
   successful: number
 }
 
-export async function getSubmissionTrend(days: number = 7): Promise<SubmissionTrend[]> {
-  return fetchApi<SubmissionTrend[]>(`/submissions/trend?days=${days}`)
+export async function getSubmissionTrend(days: number = 7, range?: DashboardDateRange): Promise<SubmissionTrend[]> {
+  return fetchApi<SubmissionTrend[]>(`/submissions/trend${dashboardRangeQuery(range, { days })}`)
 }
 
 // Course breakdown
@@ -1053,8 +1068,8 @@ export interface CourseBreakdown {
   submitted: number
 }
 
-export async function getCourseBreakdown(): Promise<CourseBreakdown[]> {
-  return fetchApi<CourseBreakdown[]>('/courses/breakdown')
+export async function getCourseBreakdown(range?: DashboardDateRange): Promise<CourseBreakdown[]> {
+  return fetchApi<CourseBreakdown[]>(`/courses/breakdown${dashboardRangeQuery(range)}`)
 }
 
 // Notifications

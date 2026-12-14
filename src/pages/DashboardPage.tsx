@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -39,6 +39,19 @@ import {
 } from '@/lib/api'
 import type { DashboardStats, RecentActivity, SubmissionTrend, CourseBreakdown, PipelineStatus } from '@/lib/api'
 import { getTenantAccessProfile } from '@/lib/auth'
+import { DateRangeFilter, type DateRangeValue } from '@/components/filters/DateRangeFilter'
+
+function formatRangeDate(value: string): string {
+  const [year, month, day] = value.split('-').map(Number)
+  if (!year || !month || !day) return value
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+}
+
+function describeDashboardRange({ fromDate, toDate }: DateRangeValue): string | null {
+  if (!fromDate && !toDate) return null
+  if (fromDate && toDate) return fromDate === toDate ? formatRangeDate(fromDate) : `${formatRangeDate(fromDate)} – ${formatRangeDate(toDate)}`
+  return fromDate ? `Since ${formatRangeDate(fromDate)}` : `Through ${formatRangeDate(toDate)}`
+}
 // Helper to format relative time
 function formatRelativeTime(isoString: string): string {
   const date = new Date(isoString)
@@ -53,6 +66,29 @@ function formatRelativeTime(isoString: string): string {
   return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`
 }
 
+const DASHBOARD_RANGE_STORAGE_PREFIX = 'exceedce-dashboard-range:'
+
+function readSavedDashboardRange(stateCode: string | undefined): DateRangeValue {
+  try {
+    const raw = window.localStorage.getItem(`${DASHBOARD_RANGE_STORAGE_PREFIX}${stateCode || 'SC'}`)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && typeof parsed.fromDate === 'string' && typeof parsed.toDate === 'string') {
+      return { fromDate: parsed.fromDate, toDate: parsed.toDate }
+    }
+  } catch {
+    // ignore unreadable storage
+  }
+  return { fromDate: '', toDate: '' }
+}
+
+function saveDashboardRange(stateCode: string | undefined, range: DateRangeValue) {
+  try {
+    window.localStorage.setItem(`${DASHBOARD_RANGE_STORAGE_PREFIX}${stateCode || 'SC'}`, JSON.stringify(range))
+  } catch {
+    // ignore unavailable storage
+  }
+}
+
 export function DashboardPage() {
   const [tenant, setTenant] = useState(() => getTenantAccessProfile())
 
@@ -62,7 +98,12 @@ export function DashboardPage() {
   const [courseBreakdown, setCourseBreakdown] = useState<CourseBreakdown[]>([])
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Empty range = all time (trend chart then shows the last 7 days). Kept per state across visits.
+  const [dateRange, setDateRange] = useState<DateRangeValue>(() => readSavedDashboardRange(getTenantAccessProfile().stateCode))
+  const hasLoadedRef = useRef(false)
+  const rangeLabel = describeDashboardRange(dateRange)
 
   // Fetch all dashboard data
     useEffect(() => {
@@ -86,28 +127,38 @@ export function DashboardPage() {
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+    const range = { fromDate: dateRange.fromDate || undefined, toDate: dateRange.toDate || undefined }
     async function fetchDashboardData() {
       try {
-        setLoading(true)
+        // Keep the page on screen when only the range changes or the data refreshes.
+        if (hasLoadedRef.current) setRefreshing(true)
+        else setLoading(true)
         setError(null)
         
         const [statsData, activityData, trendData, breakdownData, pipelineData] = await Promise.all([
-          getDashboardStats(),
-          getRecentActivity(5),
-          getSubmissionTrend(7),
-          getCourseBreakdown(),
+          getDashboardStats(range),
+          getRecentActivity(5, range),
+          getSubmissionTrend(7, range),
+          getCourseBreakdown(range),
           getPipelineStatus(),
         ])
+        if (cancelled) return
         
         setStats(statsData)
         setRecentActivity(activityData)
         setSubmissionTrend(trendData)
         setCourseBreakdown(breakdownData)
         setPipelineStatus(pipelineData)
+        hasLoadedRef.current = true
       } catch (err) {
+        if (cancelled) return
         setError(err instanceof Error ? err.message : 'Failed to fetch dashboard data')
       } finally {
-        setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          setRefreshing(false)
+        }
       }
     }
     
@@ -115,8 +166,23 @@ export function DashboardPage() {
     
     // Refresh data every 30 seconds
     const interval = setInterval(fetchDashboardData, 30000)
-    return () => clearInterval(interval)
-  }, [tenant.stateCode])
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [tenant.stateCode, dateRange.fromDate, dateRange.toDate])
+
+  // Each state keeps its own saved range: switch to it when the Active State changes.
+  const [rangeStateCode, setRangeStateCode] = useState(tenant.stateCode)
+  if (rangeStateCode !== tenant.stateCode) {
+    setRangeStateCode(tenant.stateCode)
+    setDateRange(readSavedDashboardRange(tenant.stateCode))
+  }
+
+  const handleDateRangeChange = (next: DateRangeValue) => {
+    setDateRange(next)
+    saveDashboardRange(tenant.stateCode, next)
+  }
 
 
   if (loading) {
@@ -128,7 +194,7 @@ export function DashboardPage() {
     )
   }
 
-  if (error || !stats) {
+  if (!stats) {
     return (
       <div className="flex items-center justify-center h-64">
         <AlertTriangle className="h-8 w-8 text-red-500" />
@@ -155,7 +221,7 @@ export function DashboardPage() {
     {
       title: 'Total Submissions',
       value: stats.total_submissions.toLocaleString(),
-      description: 'All time records',
+      description: rangeLabel ? `Reported ${rangeLabel}` : 'All time records',
       icon: Users,
       accent: 'from-amber-500 to-orange-500',
       ring: 'ring-amber-200',
@@ -249,11 +315,39 @@ export function DashboardPage() {
             <TrendingUp className="h-4 w-4" />
           </div>
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">Overview Dashboard</h1>
-          <p className="text-xs text-muted-foreground sm:text-sm">CE automation performance</p>
+          <p className="text-xs text-muted-foreground sm:text-sm">
+            CE automation performance · {tenant.stateName} · {rangeLabel || 'All time'}
+          </p>
         </div>
       </div>
+
+      {/* Date range for every figure on this tab (submissions are dated by when they were reported) */}
+      <Card className="rounded-xl border border-border/70 bg-card/90 shadow-sm">
+        <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:items-end sm:p-4">
+          <DateRangeFilter
+            value={dateRange}
+            onChange={handleDateRangeChange}
+            className="flex-1"
+            maxDate={new Date().toISOString().split('T')[0]}
+          />
+          <div className="flex items-center gap-2">
+            {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating" />}
+            <button
+              type="button"
+              className="rounded-md border px-3 py-2 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50"
+              onClick={() => handleDateRangeChange({ fromDate: '', toDate: '' })}
+              disabled={!dateRange.fromDate && !dateRange.toDate}
+            >
+              All time
+            </button>
+          </div>
+        </CardContent>
+      </Card>
+      {error && (
+        <p className="text-sm text-red-600">{error}</p>
+      )}
 
       {/* Vaani-style compact tiles */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -319,7 +413,7 @@ export function DashboardPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <TrendingUp className="h-5 w-5" />
-              Submission Trend (Last 7 Days)
+              Submission Trend ({rangeLabel || 'Last 7 Days'})
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -357,7 +451,7 @@ export function DashboardPage() {
                 </ResponsiveContainer>
               ) : (
                 <div className="flex items-center justify-center h-full text-muted-foreground">
-                  No submission data for the last 7 days
+                  No submission data for {rangeLabel || 'the last 7 days'}
                 </div>
               )}
             </div>
