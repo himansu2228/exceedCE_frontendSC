@@ -17,10 +17,18 @@ const STATE_NAMES: Record<string, string> = {
   OR: 'Oregon', PA: 'Pennsylvania', SC: 'South Carolina', WA: 'Washington',
 }
 
-function monthKey(value?: string): string | null {
+function toDateDay(value?: string): string | null {
   if (!value) return null
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim())
+  if (isoMatch) return isoMatch[1]
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 7)
+  if (Number.isNaN(date.getTime())) return null
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function monthKey(value?: string): string | null {
+  const day = toDateDay(value)
+  return day ? day.slice(0, 7) : null
 }
 
 const RATING_COLORS = ['#dc2626', '#ea580c', '#ca8a04', '#0891b2', '#0d9488']
@@ -78,9 +86,8 @@ export function SalesCourseEvaluationsPage({ view = 'analytics' }: { view?: 'ana
   const records = useMemo(() => stateRecords.filter((record) => {
     if (selectedCourse !== 'all' && courseKey(record) !== selectedCourse) return false
     if (!dateRange.fromDate && !dateRange.toDate) return true
-    const date = new Date(record.submissionDate || record.created_at || '')
-    if (Number.isNaN(date.getTime())) return false
-    const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    const day = toDateDay(record.submissionDate || record.created_at)
+    if (!day) return false
     return (!dateRange.fromDate || day >= dateRange.fromDate) && (!dateRange.toDate || day <= dateRange.toDate)
   }), [stateRecords, selectedCourse, dateRange.fromDate, dateRange.toDate])
   const scored = records.map((record) => ({ record, rating: score(record) })).filter((item): item is { record: CourseEvaluationRecord; rating: number } => item.rating !== null)
@@ -338,7 +345,7 @@ export function SalesCourseEvaluationsPage({ view = 'analytics' }: { view?: 'ana
           </ChartPanel>
         </div>)}
       </>}
-      <Dialog open={details !== null} onOpenChange={(open) => { if (!open) { setDetails(null); setDetailsReturnToComparison(false) } }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl flex-col overflow-hidden"><DialogHeader className="pr-6"><DialogTitle className="break-words leading-normal">{details?.title}</DialogTitle><DialogDescription>ExceedCE course rating & review records</DialogDescription></DialogHeader>{detailsReturnToComparison && <Button variant="outline" className="w-fit" onClick={() => { setDetails(null); setDetailsReturnToComparison(false); setComparisonOpen(true) }}><ArrowLeft className="mr-2 h-4 w-4" />Back to comparison</Button>}{details && <EvaluationDetails records={details.records} exporting={exporting} onExport={(rows) => void exportRecords(rows, details.title)} />}</DialogContent></Dialog>
+      <Dialog open={details !== null} onOpenChange={(open) => { if (!open) { setDetails(null); setDetailsReturnToComparison(false) } }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl flex-col overflow-hidden"><DialogHeader className="pr-6"><DialogTitle className="break-words leading-normal">{details?.title}</DialogTitle><DialogDescription>ExceedCE Course Evaluation Survey records</DialogDescription></DialogHeader>{detailsReturnToComparison && <Button variant="outline" className="w-fit" onClick={() => { setDetails(null); setDetailsReturnToComparison(false); setComparisonOpen(true) }}><ArrowLeft className="mr-2 h-4 w-4" />Back to comparison</Button>}{details && <EvaluationDetails records={details.records} exporting={exporting} onExport={(rows) => void exportRecords(rows, details.title)} />}</DialogContent></Dialog>
       <Dialog open={comparisonOpen} onOpenChange={setComparisonOpen}>
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-6xl flex-col overflow-hidden">
           <DialogHeader><DialogTitle>Course version comparison</DialogTitle><DialogDescription>{combinedCourses.length} selected versions · {combined.rated} rated responses</DialogDescription></DialogHeader>

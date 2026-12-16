@@ -479,8 +479,9 @@ export interface CourseEvaluationsResponse {
 }
 
 export async function getCourseEvaluations(refresh = false): Promise<CourseEvaluationsResponse> {
+  const endpoint = `/sales/course-evaluations${refresh ? '?refresh=true' : ''}`
   if (refresh) invalidateApiCache('/sales/course-evaluations')
-  return fetchApi<CourseEvaluationsResponse>('/sales/course-evaluations', { timeoutMs: 120000 })
+  return fetchApi<CourseEvaluationsResponse>(endpoint, { timeoutMs: 180000 })
 }
 
 export interface SurveyCourse {
@@ -1664,6 +1665,8 @@ export interface SalesDashboardResponse {
   }
   revenueByMonth: RevenueSeriesPoint[]
   revenueByState: RevenueByStatePoint[]
+  revenueByProduct?: RevenueByCoursePoint[]
+  revenueByIndividualCourse?: RevenueByCoursePoint[]
   revenueByCourse: RevenueByCoursePoint[]
   topCustomers: TopCustomerPoint[]
   kpi: SalesKpi
@@ -1782,20 +1785,7 @@ export interface SalesMappingRow {
 }
 
 export interface CustomerCohortAnalysis {
-  new: {
-    customerCount: number
-    totalOrders: number
-    revenue: number
-    avgCustomerValue: number
-    percentOfRevenue: number
-  }
-  returning: {
-    customerCount: number
-    totalOrders: number
-    revenue: number
-    avgCustomerValue: number
-    percentOfRevenue: number
-  }
+  totalCustomers: number
 }
 
 export interface SalesAttributionBySource {

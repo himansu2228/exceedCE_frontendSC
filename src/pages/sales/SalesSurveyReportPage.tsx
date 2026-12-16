@@ -512,6 +512,35 @@ export function SalesSurveyReportPage() {
     }
   }
 
+  const exportComparisonPptx = async () => {
+    try {
+      setExporting(true)
+      const { exportSurveyComparisonDeck } = await import('../../lib/exportSurveyComparisonPptx.ts')
+      await exportSurveyComparisonDeck({
+        courses: comparedCourses.map((c) => ({
+          courseName: c.courseName,
+          totalStudents: c.totalStudents,
+          avgRating: c.avgRating,
+          lowShare: c.lowShare,
+          totalRatings: c.totalRatings,
+          commentsCount: c.commentsCount,
+          starCounts: c.starCounts,
+        })),
+        totals: comparisonTotals,
+        questionRows: comparisonQuestionMatrix.map((q) => ({
+          label: q.label,
+          scores: comparedCourses.map((c) => q.courseScores[c.key] ?? null),
+          avgOverall: q.avgOverall,
+        })),
+        dateRangeLabel: selectedRangeLabel || undefined,
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to export comparison presentation.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="space-y-6 pb-8 animate-fadeIn">
       <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -1234,15 +1263,26 @@ export function SalesSurveyReportPage() {
 
           {/* Dialog Footer Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={exporting || comparedCourses.length < 2}
-              onClick={() => void exportComparisonExcel()}
-            >
-              <FileSpreadsheet className={`mr-2 h-4 w-4 ${exporting ? 'animate-pulse' : ''}`} />
-              Export Comparison Excel
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={exporting || comparedCourses.length < 2}
+                onClick={() => void exportComparisonExcel()}
+              >
+                <FileSpreadsheet className={`mr-2 h-4 w-4 ${exporting ? 'animate-pulse' : ''}`} />
+                Export Comparison Excel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={exporting || comparedCourses.length < 2}
+                onClick={() => void exportComparisonPptx()}
+              >
+                <Presentation className={`mr-2 h-4 w-4 ${exporting ? 'animate-pulse' : ''}`} />
+                Export Comparison PPT
+              </Button>
+            </div>
             <Button type="button" onClick={() => setComparisonOpen(false)}>
               Close
             </Button>
