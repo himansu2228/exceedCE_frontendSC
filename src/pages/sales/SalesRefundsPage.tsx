@@ -9,6 +9,7 @@ import { DateRangeFilter, type DateRangeValue } from '@/components/filters/DateR
 import { getSalesOrders } from '@/lib/api'
 import type { SalesOrder } from '@/lib/api'
 import { formatCurrency, StatusBadge } from './shared'
+import { DATE_SORT, NUMBER_SORT, SortHeader, TEXT_SORT, type SortDir } from './ColumnHeaderControls'
 
 function formatDate(value: string): string {
   const date = new Date(value)
@@ -25,14 +26,23 @@ export function SalesRefundsPage() {
   const [perPage, setPerPage] = useState(100)
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
+  const [sortBy, setSortBy] = useState('orderDate')
+  const [sortDir, setSortDir] = useState<SortDir>('desc')
   const visibleRefundValue = useMemo(() => rows.reduce((sum, row) => sum + Number(row.total || 0), 0), [rows])
   const visibleCustomers = useMemo(() => new Set(rows.map((row) => row.customer?.id).filter(Boolean)).size, [rows])
+
+  const handleSortChange = (key: string, dir: SortDir) => {
+    setSortBy(key)
+    setSortDir(dir)
+  }
+
+  const sortProps = { activeKey: sortBy, activeDir: sortDir, onChange: handleSortChange }
 
   const load = async (targetPage = page, targetPerPage = perPage) => {
     try {
       setLoading(true)
       setError(null)
-      const result = await getSalesOrders({ page: targetPage, perPage: targetPerPage, status: 'REFUNDED', search: search.trim() || undefined, fromDate: dateRange.fromDate || undefined, toDate: dateRange.toDate || undefined, sortBy: 'orderDate', sortDir: 'desc' })
+      const result = await getSalesOrders({ page: targetPage, perPage: targetPerPage, status: 'REFUNDED', search: search.trim() || undefined, fromDate: dateRange.fromDate || undefined, toDate: dateRange.toDate || undefined, sortBy, sortDir })
       setRows(result.items)
       setPage(result.page)
       setPerPage(result.perPage)
@@ -51,7 +61,7 @@ export function SalesRefundsPage() {
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void load(1, perPage), 300)
     return () => window.clearTimeout(timeoutId)
-  }, [search, dateRange, perPage])
+  }, [search, dateRange, perPage, sortBy, sortDir])
 
   return (
     <div className="space-y-6 pb-8 animate-fadeIn">
@@ -70,7 +80,16 @@ export function SalesRefundsPage() {
         {error ? <div className="m-5 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</div> : null}
         {loading ? <RefundTableSkeleton /> : null}
         {!loading && !error && rows.length === 0 ? <div className="flex min-h-64 flex-col items-center justify-center px-4 text-center"><div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"><RotateCcw className="h-5 w-5" /></div><p className="font-medium text-slate-900">No refunds found</p><p className="mt-1 text-sm text-muted-foreground">Try changing the search or date range.</p></div> : null}
-        {!loading && rows.length > 0 ? <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 text-left font-semibold">Order</th><th className="px-5 py-3 text-left font-semibold">Refund Date</th><th className="px-5 py-3 text-left font-semibold">Customer</th><th className="px-5 py-3 text-left font-semibold">Course Title</th><th className="px-5 py-3 text-left font-semibold">Items</th><th className="px-5 py-3 text-left font-semibold">State</th><th className="px-5 py-3 text-right font-semibold">Refund Amount</th><th className="px-5 py-3 text-right font-semibold">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.map((row) => <tr key={row.id} className="transition-colors hover:bg-rose-50/35"><td className="px-5 py-4 font-semibold text-slate-900">#{row.aomOrderId || row.id}</td><td className="px-5 py-4 whitespace-nowrap text-slate-600">{formatDate(row.orderDate)}</td><td className="px-5 py-4"><p className="font-medium text-slate-900">{row.customer?.fullName || '-'}</p><p className="mt-0.5 max-w-56 truncate text-xs text-slate-500">{row.customer?.email || '-'}</p></td><td className="px-5 py-4 text-slate-700">{row.items.length > 0 ? row.items.map((item) => <p key={item.id} className="max-w-80">{item.productTitle || '-'}</p>) : '-'}</td><td className="px-5 py-4 text-slate-600">{row.items.length} {row.items.length === 1 ? 'item' : 'items'}</td><td className="px-5 py-4 text-slate-600">{row.billingStateCode || row.shippingStateCode || '-'}</td><td className="px-5 py-4 text-right font-semibold text-rose-700">{formatCurrency(row.total, row.currency)}</td><td className="px-5 py-4 text-right"><StatusBadge status={row.status} displayStatus={row.displayStatus} /></td></tr>)}</tbody></table></div> : null}
+        {!loading && rows.length > 0 ? <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="Order" sortKey="orderNumber" options={NUMBER_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="Refund Date" sortKey="orderDate" options={DATE_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="Customer" sortKey="customer" options={TEXT_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="Course Title" sortKey="courseTitle" options={TEXT_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="Items" sortKey="items" options={NUMBER_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-left font-semibold"><SortHeader label="State" sortKey="state" options={TEXT_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-right font-semibold"><SortHeader label="Refund Amount" sortKey="amount" options={NUMBER_SORT} {...sortProps} /></th>
+          <th className="px-5 py-3 text-right font-semibold">Status</th>
+        </tr></thead><tbody className="divide-y divide-slate-100">{rows.map((row) => <tr key={row.id} className="transition-colors hover:bg-rose-50/35"><td className="px-5 py-4 font-semibold text-slate-900">#{row.aomOrderId || row.id}</td><td className="px-5 py-4 whitespace-nowrap text-slate-600">{formatDate(row.orderDate)}</td><td className="px-5 py-4"><p className="font-medium text-slate-900">{row.customer?.fullName || '-'}</p><p className="mt-0.5 max-w-56 truncate text-xs text-slate-500">{row.customer?.email || '-'}</p></td><td className="px-5 py-4 text-slate-700">{row.items.length > 0 ? row.items.map((item) => <p key={item.id} className="max-w-80">{item.productTitle || '-'}</p>) : '-'}</td><td className="px-5 py-4 text-slate-600">{row.items.length} {row.items.length === 1 ? 'item' : 'items'}</td><td className="px-5 py-4 text-slate-600">{row.billingStateCode || row.shippingStateCode || '-'}</td><td className="px-5 py-4 text-right font-semibold text-rose-700">{formatCurrency(row.total, row.currency)}</td><td className="px-5 py-4 text-right"><StatusBadge status={row.status} displayStatus={row.displayStatus} /></td></tr>)}</tbody></table></div> : null}
         {!loading && !error ? <PaginationControls className="border-t border-slate-100 px-5 py-4" page={page} totalPages={totalPages} totalItems={total} pageSize={perPage} onPageChange={(nextPage) => void load(nextPage, perPage)} onPageSizeChange={(size) => { setPerPage(size); void load(1, size) }} /> : null}
       </CardContent></Card>
     </div>

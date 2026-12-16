@@ -42,26 +42,11 @@ interface SalesReportsPageProps {
 // Predefined report presets for common use cases
 const REPORT_PRESETS: ReportPreset[] = [
   { id: 'all', label: 'All Reports', filters: {} },
-  { 
-    id: 'nc', 
-    label: 'NC Sales Report', 
+  {
+    id: 'nc',
+    label: 'NC Course-State Sales',
     filters: { state: 'NC' },
-    description: 'North Carolina market sales'
-  },
-  { 
-    id: 'crcbr', 
-    label: 'CRCBR Sales Report', 
-    filters: { 
-      state: ['NC', 'SC'],
-      source: 'CRCBR'
-    },
-    description: 'CRCBR partner'
-  },
-  { 
-    id: 'cba', 
-    label: 'CBA Sales Report', 
-    filters: { source: 'CBA' },
-    description: 'Commercial Brokers Association partner'
+    description: 'Sales for North Carolina courses'
   },
   { 
     id: 'partner-direct', 
@@ -291,17 +276,16 @@ export function SalesReportsPage({ initialPreset = 'all' }: SalesReportsPageProp
                 showLabels={false}
               />
               <div>
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">State</label>
+                <label className="text-xs font-medium text-muted-foreground mb-1 block">Course State</label>
                 <Select
                   value={state || ALL_STATES_VALUE}
                   onValueChange={(value) => handleFilterChange(setState, value === ALL_STATES_VALUE ? '' : value)}
                 >
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="All states" />
+                    <SelectValue placeholder="All course states" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ALL_STATES_VALUE}>All states</SelectItem>
-                    {/* Presets such as CRCBR set several states (e.g. "NC, SC"), which need their own option. */}
+                    <SelectItem value={ALL_STATES_VALUE}>All course states</SelectItem>
                     {state && !STATE_OPTIONS.some((option) => option.code === state) ? (
                       <SelectItem value={state}>{state}</SelectItem>
                     ) : null}
@@ -342,7 +326,7 @@ export function SalesReportsPage({ initialPreset = 'all' }: SalesReportsPageProp
                 <TableRow>
                   <TableHead>Week Of</TableHead>
                   <TableHead>Customer</TableHead>
-                  <TableHead>State</TableHead>
+                  <TableHead>Course State</TableHead>
                   <TableHead>Company</TableHead>
                   <TableHead>Course</TableHead>
                   <TableHead>Amount</TableHead>

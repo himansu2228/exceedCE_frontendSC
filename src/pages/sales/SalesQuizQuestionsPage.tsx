@@ -59,6 +59,9 @@ const COMPARISON_COLORS = [
   '#9333ea',
 ]
 
+type CompareQuizOption = QuizOption & { courseNames: string[] }
+type CompareSelectionMode = 'courses' | 'quizzes' | null
+
 function ChartPanel({
   title,
   detail,
@@ -124,6 +127,13 @@ export function SalesQuizQuestionsPage() {
   const [threshold, setThreshold] = useState(100)
   const [totalQuizzes, setTotalQuizzes] = useState(0)
   const [compareMode, setCompareMode] = useState(false)
+  const [compareSelectionMode, setCompareSelectionMode] = useState<CompareSelectionMode>(null)
+  const [selectedCompareCourseIds, setSelectedCompareCourseIds] = useState<string[]>([])
+  const [comparisonQuizOptions, setComparisonQuizOptions] = useState<CompareQuizOption[]>([])
+  const [loadingComparisonQuizzes, setLoadingComparisonQuizzes] = useState(false)
+  const [comparisonQuizError, setComparisonQuizError] = useState('')
+  const [comparisonDataError, setComparisonDataError] = useState('')
+  const [failedComparisonQuizCount, setFailedComparisonQuizCount] = useState(0)
   const [unscoredQuestionCount, setUnscoredQuestionCount] = useState(0)
   const [failedQuizCount, setFailedQuizCount] = useState(0)
   const [selectedCourse, setSelectedCourse] = useState('all')
@@ -152,6 +162,8 @@ export function SalesQuizQuestionsPage() {
   const [loadingComparison, setLoadingComparison] = useState(false)
   const [comparePickerOpen, setComparePickerOpen] = useState(false)
   const [compareSearch, setCompareSearch] = useState('')
+  const [compareCoursePickerOpen, setCompareCoursePickerOpen] = useState(false)
+  const [compareCourseSearch, setCompareCourseSearch] = useState('')
   const [detailsReturnToComparison, setDetailsReturnToComparison] = useState(false)
   const [activeQuestionTab, setActiveQuestionTab] = useState<string>('all')
   const loadRequestId = useRef(0)
@@ -276,8 +288,62 @@ export function SalesQuizQuestionsPage() {
   }, [selectedCourse])
 
   useEffect(() => {
+    if (!compareMode) {
+      setComparisonQuizOptions([])
+      setComparisonQuizError('')
+      setLoadingComparisonQuizzes(false)
+      return
+    }
+
+    let cancelled = false
+    setLoadingComparisonQuizzes(true)
+    setComparisonQuizError('')
+    const courseIds = compareSelectionMode === 'courses' && selectedCompareCourseIds.length > 0
+      ? selectedCompareCourseIds
+      : ['all']
+
+    const loadComparisonOptions = async () => {
+      const optionLists: CompareQuizOption[][] = []
+      for (let index = 0; index < courseIds.length; index += 5) {
+        const batch = courseIds.slice(index, index + 5)
+        const batchOptions = await Promise.all(batch.map(async (courseId) => {
+          const options = await getQuizOptions(false, courseId)
+          const courseName = courses.find((course) => course.id === courseId)?.name
+          return options.map((quiz) => ({
+            ...quiz,
+            courseNames: courseName ? [courseName] : [],
+          }))
+        }))
+        if (cancelled) return
+        optionLists.push(...batchOptions)
+      }
+      if (cancelled) return
+      const optionsById = new Map<string, CompareQuizOption>()
+      for (const option of optionLists.flat()) {
+        const existing = optionsById.get(option.id)
+        optionsById.set(option.id, existing
+          ? { ...existing, courseNames: [...new Set([...existing.courseNames, ...option.courseNames])] }
+          : option)
+      }
+      setComparisonQuizOptions(Array.from(optionsById.values()))
+    }
+
+    void loadComparisonOptions().catch((cause: unknown) => {
+      if (!cancelled) {
+        setComparisonQuizOptions([])
+        setComparisonQuizError(cause instanceof Error ? cause.message : 'Unable to load quizzes for comparison.')
+      }
+    }).finally(() => {
+      if (!cancelled) setLoadingComparisonQuizzes(false)
+    })
+
+    return () => { cancelled = true }
+  }, [compareMode, compareSelectionMode, selectedCompareCourseIds, courses])
+
+  useEffect(() => {
     setPage(1)
     setPageCursors({ 1: 0 })
+    setComparisonQuizMap({})
     void load(selectedQuiz, 0, 1, false, selectedCourse, dateRange, threshold)
   }, [dateRange])
 
@@ -415,27 +481,106 @@ export function SalesQuizQuestionsPage() {
     }
   }
 
+  const comparisonQuizIds = useMemo(() => {
+    if (compareSelectionMode === 'courses') {
+      return comparisonQuizOptions.map((quiz) => String(quiz.id))
+    }
+    return compareSelectionMode === 'quizzes' ? selectedQuizIds : []
+  }, [compareSelectionMode, comparisonQuizOptions, selectedQuizIds])
+
+  const clearCompareSelection = () => {
+    setSelectedCompareCourseIds([])
+    setSelectedQuizIds([])
+    setCompareSelectionMode(null)
+    setComparisonQuizMap({})
+    setComparisonDataError('')
+    setFailedComparisonQuizCount(0)
+  }
+
+  const selectComparisonQuizzes = (quizIds: string[]) => {
+    setSelectedCompareCourseIds([])
+    setSelectedQuizIds(quizIds)
+    setCompareSelectionMode(quizIds.length > 0 ? 'quizzes' : null)
+    setComparisonDataError('')
+  }
+
   const toggleQuizSelection = (quizId: string) => {
+    if (compareSelectionMode !== 'quizzes') {
+      setSelectedCompareCourseIds([])
+      setSelectedQuizIds([quizId])
+      setCompareSelectionMode('quizzes')
+      setComparisonDataError('')
+      return
+    }
+    setComparisonDataError('')
     setSelectedQuizIds((current) =>
       current.includes(quizId) ? current.filter((id) => id !== quizId) : [...current, quizId]
     )
   }
 
+  const enterCompareMode = () => {
+    if (!compareMode) clearCompareSelection()
+    setCoursePickerOpen(false)
+    setQuizPickerOpen(false)
+    setCompareMode(true)
+  }
+
+  const exitCompareMode = () => {
+    setCompareMode(false)
+    setCompareCoursePickerOpen(false)
+    setComparePickerOpen(false)
+    clearCompareSelection()
+  }
+
+  const addCurrentQuizToComparison = () => {
+    const next = compareSelectionMode === 'quizzes'
+      ? selectedQuizIds.includes(selectedQuiz)
+        ? selectedQuizIds.filter((id) => id !== selectedQuiz)
+        : [...selectedQuizIds, selectedQuiz]
+      : [selectedQuiz]
+    selectComparisonQuizzes(next)
+    setCompareMode(true)
+  }
+
+  const toggleCompareCourse = (courseId: string) => {
+    const next = selectedCompareCourseIds.includes(courseId)
+      ? selectedCompareCourseIds.filter((id) => id !== courseId)
+      : [...selectedCompareCourseIds, courseId]
+    setSelectedCompareCourseIds(next)
+    setSelectedQuizIds([])
+    setCompareSelectionMode(next.length > 0 ? 'courses' : null)
+    setComparisonQuizMap({})
+    setComparisonDataError('')
+  }
+
   const visibleQuizIds = useMemo(() => qualifyingQuizzes.map((q) => String(q.id)), [qualifyingQuizzes])
-  const allVisibleSelected = visibleQuizIds.length > 0 && visibleQuizIds.every((id) => selectedQuizIds.includes(id))
+  const allVisibleSelected = compareSelectionMode === 'quizzes'
+    && visibleQuizIds.length > 0
+    && visibleQuizIds.every((id) => selectedQuizIds.includes(id))
 
   const toggleAllVisible = () => {
-    if (allVisibleSelected) {
-      setSelectedQuizIds((current) => current.filter((id) => !visibleQuizIds.includes(id)))
-    } else {
-      setSelectedQuizIds((current) => [...new Set([...current, ...visibleQuizIds])])
-    }
+    const next = allVisibleSelected
+      ? selectedQuizIds.filter((id) => !visibleQuizIds.includes(id))
+      : Array.from(new Set([...selectedQuizIds, ...visibleQuizIds]))
+    selectComparisonQuizzes(next)
   }
 
   const matchingCompareQuizzes = useMemo(() => {
     const q = compareSearch.trim().toLowerCase()
-    return q ? quizzes.filter((quiz) => quiz.name.toLowerCase().includes(q)) : quizzes
-  }, [quizzes, compareSearch])
+    return q ? comparisonQuizOptions.filter((quiz) => quiz.name.toLowerCase().includes(q)) : comparisonQuizOptions
+  }, [comparisonQuizOptions, compareSearch])
+  const matchingCompareCourses = useMemo(() => {
+    const q = compareCourseSearch.trim().toLowerCase()
+    return q ? courses.filter((course) => course.name.toLowerCase().includes(q)) : courses
+  }, [courses, compareCourseSearch])
+  const compareCourseLabel = selectedCompareCourseIds.length === 0
+    ? 'Select courses'
+    : `${selectedCompareCourseIds.length} selected`
+  const canCompareSelection = !loadingComparisonQuizzes
+    && comparisonQuizIds.length >= 2
+    && (compareSelectionMode === 'courses'
+      ? selectedCompareCourseIds.length >= 2
+      : compareSelectionMode === 'quizzes' && selectedQuizIds.length >= 2)
 
   useEffect(() => {
     if (qualifyingQuizzes.length > 0) {
@@ -450,36 +595,52 @@ export function SalesQuizQuestionsPage() {
   }, [qualifyingQuizzes])
 
   useEffect(() => {
-    if (!comparisonOpen || selectedQuizIds.length === 0) return
+    if (!comparisonOpen || comparisonQuizIds.length === 0) {
+      setFailedComparisonQuizCount(0)
+      setComparisonDataError('')
+      return
+    }
     let cancelled = false
-    const missingIds = selectedQuizIds.filter((id) => !comparisonQuizMap[id])
+    const missingIds = comparisonQuizIds.filter((id) => !comparisonQuizMap[id])
 
-    if (missingIds.length === 0) return
+    if (missingIds.length === 0) {
+      setFailedComparisonQuizCount(0)
+      setComparisonDataError('')
+      return
+    }
 
     setLoadingComparison(true)
-    Promise.allSettled(
-      missingIds.map(async (id) => {
-        const inQualifying = qualifyingQuizzes.find((q) => String(q.id) === id)
-        if (inQualifying) return inQualifying
+    setComparisonDataError('')
+    setFailedComparisonQuizCount(0)
+    const loadMissingQuizzes = async () => {
+      const results: PromiseSettledResult<LowAccuracyQuiz>[] = []
+      for (let index = 0; index < missingIds.length; index += 5) {
+        const batch = missingIds.slice(index, index + 5)
+        const batchResults = await Promise.allSettled(batch.map(async (id) => {
+          const inQualifying = qualifyingQuizzes.find((q) => String(q.id) === id)
+          if (inQualifying) return inQualifying
 
-        const result = await getLowAccuracyQuizQuestions(
-          id,
-          0,
-          false,
-          selectedCourse,
-          dateRange.fromDate || undefined,
-          dateRange.toDate || undefined,
-          threshold
-        )
-        const quizMeta = quizzes.find((q) => String(q.id) === id)
-        return {
-          id,
-          name: quizMeta?.name || result.questions[0]?.quizName || `Quiz #${id}`,
-          questions: result.questions,
-        }
-      })
-    ).then((results) => {
+          const result = await getLowAccuracyQuizQuestions(
+            id,
+            0,
+            false,
+            'all',
+            dateRange.fromDate || undefined,
+            dateRange.toDate || undefined,
+            threshold
+          )
+          const quizMeta = comparisonQuizOptions.find((q) => String(q.id) === id)
+          return {
+            id,
+            name: quizMeta?.name || result.questions[0]?.quizName || `Quiz #${id}`,
+            questions: result.questions,
+          }
+        }))
+        if (cancelled) return
+        results.push(...batchResults)
+      }
       if (cancelled) return
+      setFailedComparisonQuizCount(results.filter((result) => result.status === 'rejected').length)
       setComparisonQuizMap((prev) => {
         const next = { ...prev }
         for (const res of results) {
@@ -489,18 +650,25 @@ export function SalesQuizQuestionsPage() {
         }
         return next
       })
+    }
+
+    void loadMissingQuizzes().catch((cause: unknown) => {
+      if (!cancelled) {
+        setComparisonDataError(cause instanceof Error ? cause.message : 'Unable to load quiz comparison data.')
+      }
     }).finally(() => {
       if (!cancelled) setLoadingComparison(false)
     })
 
     return () => { cancelled = true }
-  }, [comparisonOpen, selectedQuizIds, qualifyingQuizzes, quizzes, selectedCourse, dateRange])
+  }, [comparisonOpen, comparisonQuizIds, qualifyingQuizzes, comparisonQuizOptions, dateRange, threshold])
 
   const comparedQuizzes = useMemo(() => {
-    return selectedQuizIds.map((id, index) => {
+    return comparisonQuizIds.map((id, index) => {
+      const quizOption = comparisonQuizOptions.find((q) => String(q.id) === id)
       const quiz = comparisonQuizMap[id] || {
         id,
-        name: quizzes.find((q) => String(q.id) === id)?.name || `Quiz #${id}`,
+        name: quizOption?.name || quizzes.find((q) => String(q.id) === id)?.name || `Quiz #${id}`,
         questions: [],
       }
       const questions = quiz.questions || []
@@ -512,10 +680,12 @@ export function SalesQuizQuestionsPage() {
       const under40 = questions.filter((q) => q.correctPercentage >= 30 && q.correctPercentage < 40).length
       const under50 = questions.filter((q) => q.correctPercentage >= 40 && q.correctPercentage < 50).length
       const under60 = questions.filter((q) => q.correctPercentage >= 50 && q.correctPercentage <= threshold).length
+      const courseNames = quizOption?.courseNames || []
 
       return {
         id,
-        name: quiz.name,
+        name: courseNames.length > 0 ? `${quiz.name} — ${courseNames.join(', ')}` : quiz.name,
+        courseNames,
         color: COMPARISON_COLORS[index % COMPARISON_COLORS.length],
         questions,
         count,
@@ -528,7 +698,7 @@ export function SalesQuizQuestionsPage() {
         under60,
       }
     })
-  }, [selectedQuizIds, comparisonQuizMap, quizzes, threshold])
+  }, [comparisonQuizIds, comparisonQuizMap, comparisonQuizOptions, quizzes, threshold])
 
   const comparisonTotals = useMemo(() => {
     const totalFlagged = comparedQuizzes.reduce((sum, q) => sum + q.count, 0)
@@ -633,6 +803,8 @@ export function SalesQuizQuestionsPage() {
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!compareMode && (
+            <>
           <Popover open={coursePickerOpen} onOpenChange={(open) => { setCoursePickerOpen(open); if (!open) setCourseSearch('') }}>
             <PopoverTrigger asChild>
               <Button
@@ -762,11 +934,13 @@ export function SalesQuizQuestionsPage() {
               </div>
             </PopoverContent>
           </Popover>
+            </>
+          )}
           {!compareMode ? (
             <Button
               type="button"
               variant="outline"
-              onClick={() => setCompareMode(true)}
+              onClick={enterCompareMode}
               aria-label="Enter compare mode"
             >
               <GitCompareArrows className="mr-2 h-4 w-4" />
@@ -774,20 +948,78 @@ export function SalesQuizQuestionsPage() {
             </Button>
           ) : (
             <div className="flex items-center gap-1.5">
+              <Popover open={compareCoursePickerOpen} onOpenChange={(open) => { setCompareCoursePickerOpen(open); if (!open) setCompareCourseSearch('') }}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="max-w-56 border-teal-300 bg-teal-50/50 text-teal-800"
+                    aria-label="Select courses to compare"
+                    aria-expanded={compareCoursePickerOpen}
+                  >
+                    <span className="truncate">Courses: {compareCourseLabel}</span>
+                    <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-80 p-0">
+                  <div className="flex items-center border-b px-3">
+                    <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <Input
+                      autoFocus
+                      value={compareCourseSearch}
+                      onChange={(event) => setCompareCourseSearch(event.target.value)}
+                      placeholder="Search courses to compare…"
+                      aria-label="Search courses to compare"
+                      className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
+                  <div className="border-b px-3 py-2 text-xs text-muted-foreground">
+                    Select 2 or more courses to compare all their quizzes. Selecting courses clears individual quiz selections.
+                  </div>
+                  <div className="max-h-64 overflow-y-auto p-1">
+                    {matchingCompareCourses.length > 0 ? matchingCompareCourses.map((course) => {
+                      const isSelected = selectedCompareCourseIds.includes(course.id)
+                      return (
+                        <button
+                          key={course.id}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isSelected}
+                          title={course.name}
+                          onClick={() => toggleCompareCourse(course.id)}
+                          className="flex min-h-9 w-full items-center rounded-sm px-3 text-left text-sm hover:bg-accent"
+                        >
+                          <span className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${isSelected ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300'}`}>
+                            {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                          </span>
+                          <span className="truncate">{course.name}</span>
+                        </button>
+                      )
+                    }) : (
+                      <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                        {compareCourseSearch.trim() ? 'No courses match that search.' : 'No courses available.'}
+                      </p>
+                    )}
+                  </div>
+                </PopoverContent>
+              </Popover>
               <Popover open={comparePickerOpen} onOpenChange={(open) => { setComparePickerOpen(open); if (!open) setCompareSearch('') }}>
                 <PopoverTrigger asChild>
                   <Button
                     type="button"
-                    variant={selectedQuizIds.length >= 2 ? 'default' : 'outline'}
-                    className={selectedQuizIds.length >= 2 ? 'bg-teal-700 hover:bg-teal-800 text-white' : 'border-teal-300 text-teal-800 bg-teal-50/50'}
+                    variant={canCompareSelection ? 'default' : 'outline'}
+                    className={canCompareSelection ? 'bg-teal-700 hover:bg-teal-800 text-white' : 'border-teal-300 text-teal-800 bg-teal-50/50'}
                     aria-label="Compare quizzes"
+                    disabled={loadingComparisonQuizzes}
                   >
                     <GitCompareArrows className="mr-2 h-4 w-4" />
-                    {selectedQuizIds.length >= 2
-                      ? `Compare (${selectedQuizIds.length})`
-                      : selectedQuizIds.length === 1
-                      ? 'Select 1 more'
-                      : 'Select quizzes'}
+                    {loadingComparisonQuizzes
+                      ? 'Loading quizzes…'
+                      : compareSelectionMode === 'courses'
+                        ? `Quizzes (${comparisonQuizIds.length})`
+                        : selectedQuizIds.length > 0
+                          ? `Quizzes (${selectedQuizIds.length} selected)`
+                          : 'Select quizzes'}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-80 p-0">
@@ -802,18 +1034,22 @@ export function SalesQuizQuestionsPage() {
                     />
                   </div>
                   <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground">
-                    <span>{selectedQuizIds.length} of {quizzes.length} selected</span>
+                    <span>
+                      {compareSelectionMode === 'courses'
+                        ? `${comparisonQuizIds.length} quizzes from selected courses`
+                        : `${selectedQuizIds.length} of ${comparisonQuizOptions.length} selected`}
+                    </span>
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => setSelectedQuizIds(matchingCompareQuizzes.map((q) => String(q.id)))}
+                        onClick={() => selectComparisonQuizzes(matchingCompareQuizzes.map((q) => String(q.id)))}
                         className="text-teal-700 hover:underline"
                       >
                         Select filtered
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSelectedQuizIds([])}
+                        onClick={clearCompareSelection}
                         className="text-slate-500 hover:underline"
                       >
                         Clear
@@ -821,17 +1057,30 @@ export function SalesQuizQuestionsPage() {
                     </div>
                   </div>
                   <div className="max-h-64 overflow-y-auto p-1">
-                    {matchingCompareQuizzes.length > 0 ? (
+                    <p className="px-3 py-2 text-[11px] text-muted-foreground">
+                      {compareSelectionMode === 'courses'
+                        ? 'All quizzes from the selected courses are included. Choose a quiz to switch to individual quiz comparison.'
+                        : 'Select quizzes to compare. Selecting a quiz clears any course selection.'}
+                    </p>
+                    {comparisonQuizError ? (
+                      <p role="alert" className="p-3 text-center text-xs text-red-700">{comparisonQuizError}</p>
+                    ) : matchingCompareQuizzes.length > 0 ? (
                       matchingCompareQuizzes.map((quiz) => {
-                        const isChecked = selectedQuizIds.includes(String(quiz.id))
+                        const isChecked = compareSelectionMode === 'courses'
+                          || selectedQuizIds.includes(String(quiz.id))
                         return (
                           <button
                             key={quiz.id}
                             type="button"
                             onClick={() => toggleQuizSelection(String(quiz.id))}
-                            className="flex h-9 w-full items-center justify-between rounded-sm px-3 text-left text-sm hover:bg-accent"
+                            className="flex min-h-10 w-full items-center justify-between rounded-sm px-3 py-1.5 text-left text-sm hover:bg-accent"
                           >
-                            <span className="truncate pr-2">{quiz.name}</span>
+                            <span className="min-w-0 pr-2">
+                              <span className="block truncate">{quiz.name}</span>
+                              {quiz.courseNames.length > 0 && (
+                                <span className="block truncate text-[11px] text-muted-foreground">{quiz.courseNames.join(', ')}</span>
+                              )}
+                            </span>
                             <div className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${isChecked ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300'}`}>
                               {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
                             </div>
@@ -839,37 +1088,37 @@ export function SalesQuizQuestionsPage() {
                         )
                       })
                     ) : (
-                      <p className="p-3 text-center text-xs text-slate-500">No matching quizzes</p>
+                      <p className="p-3 text-center text-xs text-slate-500">{loadingComparisonQuizzes ? 'Loading quizzes…' : 'No matching quizzes'}</p>
                     )}
                   </div>
                   <div className="border-t p-2">
                     <Button
                       className="w-full bg-teal-700 hover:bg-teal-800 text-white"
                       size="sm"
-                      disabled={selectedQuizIds.length < 2}
+                      disabled={!canCompareSelection}
                       onClick={() => {
                         setComparePickerOpen(false)
                         setComparisonOpen(true)
                       }}
                     >
                       <GitCompareArrows className="mr-2 h-4 w-4" />
-                      Compare Selected ({selectedQuizIds.length})
+                      {compareSelectionMode === 'courses'
+                        ? `Compare all ${comparisonQuizIds.length} quizzes`
+                        : `Compare ${selectedQuizIds.length} selected quizzes`}
                     </Button>
                   </div>
                 </PopoverContent>
               </Popover>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                onClick={() => {
-                  setCompareMode(false)
-                  setSelectedQuizIds([])
-                }}
+                onClick={exitCompareMode}
                 aria-label="Exit compare mode"
-                className="h-10 text-xs text-slate-500 hover:text-slate-800"
+                className="h-10 border-slate-400 bg-white px-3 text-xs font-semibold text-slate-800 shadow-sm hover:border-slate-500 hover:bg-slate-100 hover:text-slate-900"
               >
-                Done
+                <X className="mr-1.5 h-4 w-4" />
+                Exit compare mode
               </Button>
             </div>
           )}
@@ -896,7 +1145,7 @@ export function SalesQuizQuestionsPage() {
             showToday
             className="w-full sm:w-auto [&>div]:min-w-0 sm:[&>div]:min-w-[280px]"
           />
-          {threshold === 60 && (
+          {!compareMode && threshold === 60 && (
             <Button
               type="button"
               variant="outline"
@@ -908,49 +1157,65 @@ export function SalesQuizQuestionsPage() {
               {exporting ? 'Exporting...' : 'Export Excel'}
             </Button>
           )}
-          <Button variant="outline" disabled={loading} onClick={() => void load(selectedQuiz, pageCursors[page] ?? 0, page, true, selectedCourse, dateRange, threshold)} aria-label="Refresh quiz questions">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </Button>
+          {!compareMode && (
+            <Button variant="outline" disabled={loading} onClick={() => void load(selectedQuiz, pageCursors[page] ?? 0, page, true, selectedCourse, dateRange, threshold)} aria-label="Refresh quiz questions">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </Button>
+          )}
         </div>
       </header>
 
-      {selectedQuizIds.length > 0 && (
+      {compareMode && compareSelectionMode !== null && (
         <section className="space-y-3 rounded-lg border border-teal-200 bg-gradient-to-r from-teal-50/70 via-sky-50/40 to-white p-4 shadow-sm" aria-label="Selected quizzes for comparison">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <GitCompareArrows className="h-5 w-5 text-teal-700" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Selected quizzes for comparison ({selectedQuizIds.length})
+                {compareSelectionMode === 'courses'
+                  ? `All quizzes from ${selectedCompareCourseIds.length} selected courses (${comparisonQuizIds.length} quizzes)`
+                  : `Selected quizzes for comparison (${selectedQuizIds.length})`}
               </h2>
             </div>
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelectedQuizIds([])
-                  setCompareMode(false)
-                }}
-                className="text-xs text-slate-600 hover:text-slate-900"
-              >
-                <X className="mr-1 h-3.5 w-3.5" /> Clear & exit
-              </Button>
-              <Button
-                size="sm"
-                disabled={selectedQuizIds.length < 2}
+                disabled={!canCompareSelection}
                 onClick={() => setComparisonOpen(true)}
                 className="bg-teal-700 hover:bg-teal-800 text-white"
               >
                 <GitCompareArrows className="mr-1.5 h-4 w-4" />
-                Compare ({selectedQuizIds.length})
+                {compareSelectionMode === 'courses'
+                  ? `Compare all ${comparisonQuizIds.length} quizzes`
+                  : `Compare ${selectedQuizIds.length} quizzes`}
               </Button>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {selectedQuizIds.map((id) => {
-              const quizName = quizzes.find((q) => String(q.id) === id)?.name
+            {compareSelectionMode === 'courses'
+              ? selectedCompareCourseIds.map((id) => {
+                const courseName = courses.find((course) => course.id === id)?.name || id
+                return (
+                  <span key={id} className="flex items-center gap-1.5 rounded-md border border-teal-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 shadow-sm">
+                    <span className="max-w-xs truncate">{courseName}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleCompareCourse(id)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={`Remove ${courseName}`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                )
+              })
+              : selectedQuizIds.map((id) => {
+              const comparisonOption = comparisonQuizOptions.find((q) => String(q.id) === id)
+              const baseQuizName = comparisonOption?.name || quizzes.find((q) => String(q.id) === id)?.name
                 || qualifyingQuizzes.find((q) => String(q.id) === id)?.name
                 || `Quiz #${id}`
+              const quizName = comparisonOption?.courseNames.length
+                ? `${baseQuizName} — ${comparisonOption.courseNames.join(', ')}`
+                : baseQuizName
               return (
                 <span
                   key={id}
@@ -999,7 +1264,7 @@ export function SalesQuizQuestionsPage() {
           <table className="w-full min-w-[760px] border-collapse text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                {compareMode && (
+                {compareMode && compareSelectionMode !== 'courses' && (
                   <th scope="col" className="w-12 px-4 py-3 text-center">
                     <input
                       type="checkbox"
@@ -1016,10 +1281,10 @@ export function SalesQuizQuestionsPage() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {qualifyingQuizzes.map((quiz) => {
-                const isSelected = selectedQuizIds.includes(String(quiz.id))
+                const isSelected = compareSelectionMode === 'quizzes' && selectedQuizIds.includes(String(quiz.id))
                 return (
                   <tr key={quiz.id} className={`align-top transition-colors ${isSelected ? 'bg-teal-50/50' : 'hover:bg-slate-50/60'}`}>
-                    {compareMode && (
+                    {compareMode && compareSelectionMode !== 'courses' && (
                       <td className="w-12 px-4 py-5 text-center">
                         <input
                           type="checkbox"
@@ -1071,15 +1336,12 @@ export function SalesQuizQuestionsPage() {
             <Button
               type="button"
               size="sm"
-              variant={selectedQuizIds.includes(selectedQuiz) ? 'default' : 'outline'}
-              className={selectedQuizIds.includes(selectedQuiz) ? 'bg-teal-700 hover:bg-teal-800 text-white' : ''}
-              onClick={() => {
-                toggleQuizSelection(selectedQuiz)
-                setCompareMode(true)
-              }}
+              variant={compareSelectionMode === 'quizzes' && selectedQuizIds.includes(selectedQuiz) ? 'default' : 'outline'}
+              className={compareSelectionMode === 'quizzes' && selectedQuizIds.includes(selectedQuiz) ? 'bg-teal-700 hover:bg-teal-800 text-white' : ''}
+              onClick={addCurrentQuizToComparison}
             >
               <GitCompareArrows className="mr-1.5 h-3.5 w-3.5" />
-              {selectedQuizIds.includes(selectedQuiz) ? 'Selected for comparison' : 'Add to comparison'}
+              {compareSelectionMode === 'quizzes' && selectedQuizIds.includes(selectedQuiz) ? 'Remove from comparison' : 'Add to comparison'}
             </Button>
           </div>
           <table className="w-full min-w-[600px] border-collapse text-left text-sm">
@@ -1208,31 +1470,42 @@ export function SalesQuizQuestionsPage() {
               Quiz Comparison
             </DialogTitle>
             <DialogDescription>
-              {comparedQuizzes.length} selected quizzes · {comparisonTotals.totalFlagged} total flagged questions (≤ {threshold}% correct)
+              {compareSelectionMode === 'courses'
+                ? `All quizzes from ${selectedCompareCourseIds.length} selected courses`
+                : `${comparedQuizzes.length} selected quizzes`}
+              {' · '}{comparisonTotals.totalFlagged} total flagged questions (≤ {threshold}% correct)
             </DialogDescription>
           </DialogHeader>
 
           {/* Quick selection chips & Add button inside dialog */}
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Comparing:</span>
-            {comparedQuizzes.map((q) => (
+            {compareSelectionMode === 'courses'
+              ? selectedCompareCourseIds.map((id) => (
+                <span key={id} className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 shadow-xs">
+                  {courses.find((course) => course.id === id)?.name || id}
+                </span>
+              ))
+              : comparedQuizzes.map((q) => (
               <span
                 key={q.id}
                 className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 shadow-xs"
               >
                 <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: q.color }} />
                 <span className="max-w-[200px] truncate">{q.name}</span>
-                <button
-                  type="button"
-                  onClick={() => toggleQuizSelection(q.id)}
-                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-                  aria-label={`Remove ${q.name}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
+                {compareSelectionMode === 'quizzes' && (
+                  <button
+                    type="button"
+                    onClick={() => toggleQuizSelection(q.id)}
+                    className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                    aria-label={`Remove ${q.name}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </span>
             ))}
-            <Popover>
+            {compareSelectionMode === 'quizzes' && <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="sm" className="h-7 text-xs">
                   <Plus className="mr-1 h-3 w-3" /> Add Quiz
@@ -1256,17 +1529,33 @@ export function SalesQuizQuestionsPage() {
                         key={quiz.id}
                         type="button"
                         onClick={() => toggleQuizSelection(String(quiz.id))}
-                        className="flex h-8 w-full items-center justify-between rounded px-2 text-left text-xs hover:bg-accent"
+                        className="flex min-h-8 w-full items-center justify-between rounded px-2 py-1 text-left text-xs hover:bg-accent"
                       >
-                        <span className="truncate pr-2">{quiz.name}</span>
+                        <span className="min-w-0 pr-2">
+                          <span className="block truncate">{quiz.name}</span>
+                          {quiz.courseNames.length > 0 && (
+                            <span className="block truncate text-[10px] text-muted-foreground">{quiz.courseNames.join(', ')}</span>
+                          )}
+                        </span>
                         {isChecked && <Check className="h-3.5 w-3.5 text-teal-600 shrink-0" />}
                       </button>
                     )
                   })}
                 </div>
               </PopoverContent>
-            </Popover>
+            </Popover>}
           </div>
+
+          {comparisonDataError && (
+            <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {comparisonDataError}
+            </p>
+          )}
+          {failedComparisonQuizCount > 0 && (
+            <p role="status" className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Could not load comparison data for {failedComparisonQuizCount} quiz{failedComparisonQuizCount === 1 ? '' : 'zes'}; showing the quizzes that loaded successfully.
+            </p>
+          )}
 
           {/* View Tab Buttons */}
           <div className="flex gap-1 border-b border-slate-200 pb-2" role="tablist" aria-label="Comparison view">

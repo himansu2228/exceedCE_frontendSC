@@ -58,7 +58,7 @@ const DEFAULT_PARTNERS: PartnerConfig[] = [
   { id: 'cheryl-crawford', name: 'Cheryl Crawford', partnerSharePct: 20, referralFeePct: 0, frequency: 'Monthly', description: 'Instructor Partner' },
   { id: 'crcbr', name: 'CRCBR', partnerSharePct: 20, referralFeePct: 0, frequency: 'Monthly', description: 'Charlotte Region Commercial Board of Realtors' },
   { id: 'devon-higgins', name: 'Devon Higgins', partnerSharePct: 50, referralFeePct: 0, frequency: 'Monthly', description: 'Instructor Partner' },
-  { id: 'donald-croteau', name: 'Donald Croteau', partnerSharePct: 35, referralFeePct: 0, frequency: 'Monthly', description: 'Instructor & Course Author Partner' },
+  { id: 'donald-croteau', name: 'Donald Croteau', partnerSharePct: 35, referralFeePct: 0, frequency: 'Monthly', description: 'Instructor & Content Author Partner' },
   { id: 'house-of-kaos', name: 'House of Kaos LLC', partnerSharePct: 50, referralFeePct: 0, frequency: 'Monthly', description: 'Vendor Partner' },
   { id: 'joseph-fisher', name: 'Joseph Fisher', partnerSharePct: 50, referralFeePct: 0, frequency: 'Monthly', description: 'Instructor Partner' },
   { id: 'mtritt', name: 'MTritt INC', partnerSharePct: 50, referralFeePct: 0, frequency: 'Monthly', description: 'Vendor Partner' },
@@ -100,10 +100,11 @@ export function SalesPartnerReportsPage() {
     setPreviewError(null)
     setEmailPreview(null)
     try {
-      setEmailPreview(await getPartnerReportEmailPreviewApi({
+      const preview = await getPartnerReportEmailPreviewApi({
         partner: settingsPartnerId,
         frequency: settingsForm?.frequency,
-      }))
+      })
+      setEmailPreview(preview)
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : 'Failed to build email preview')
     } finally {
@@ -237,77 +238,82 @@ export function SalesPartnerReportsPage() {
     }
   }
 
-  // Manage the selected partner's courses and optional fixed fee per course
-  const [coursesOpen, setCoursesOpen] = useState(false)
-  const [coursesLoading, setCoursesLoading] = useState(false)
-  const [coursesError, setCoursesError] = useState<string | null>(null)
-  const [partnerCourses, setPartnerCourses] = useState<PartnerProductsResponse | null>(null)
+  // Manage the selected partner's products and optional fixed fee per product
+  const [productsOpen, setProductsOpen] = useState(false)
+  const [productsLoading, setProductsLoading] = useState(false)
+  const [productsError, setProductsError] = useState<string | null>(null)
+  const [partnerProducts, setPartnerProducts] = useState<PartnerProductsResponse | null>(null)
   const [feeDrafts, setFeeDrafts] = useState<Record<number, string>>({})
-  const [courseSearch, setCourseSearch] = useState('')
-  const [courseBusyId, setCourseBusyId] = useState<number | null>(null)
-  const [coursesChanged, setCoursesChanged] = useState(false)
-  const [coursesView, setCoursesView] = useState<'edit' | 'add'>('edit')
+  const [productSearch, setProductSearch] = useState('')
+  const [assignedProductSearch, setAssignedProductSearch] = useState('')
+  const [productBusyId, setProductBusyId] = useState<number | null>(null)
+  const [productsChanged, setProductsChanged] = useState(false)
+  const [productsView, setProductsView] = useState<'edit' | 'add'>('edit')
 
-  const openCoursesDialog = async (view: 'edit' | 'add') => {
+  const openProductsDialog = async (view: 'edit' | 'add') => {
     if (!selectedPartner) return
-    setCoursesView(view)
-    setCoursesOpen(true)
-    setCoursesLoading(true)
-    setCoursesError(null)
-    setPartnerCourses(null)
+    setProductsView(view)
+    setProductsOpen(true)
+    setProductsLoading(true)
+    setProductsError(null)
+    setPartnerProducts(null)
     setFeeDrafts({})
-    setCourseSearch('')
-    setCoursesChanged(false)
+    setProductSearch('')
+    setAssignedProductSearch('')
+    setProductsChanged(false)
     try {
-      setPartnerCourses(await getPartnerProductsApi(selectedPartner.id))
+      setPartnerProducts(await getPartnerProductsApi(selectedPartner.id))
     } catch (loadError) {
-      setCoursesError(loadError instanceof Error ? loadError.message : 'Unable to load the partner courses.')
+      setProductsError(loadError instanceof Error ? loadError.message : 'Unable to load the partner products.')
     } finally {
-      setCoursesLoading(false)
+      setProductsLoading(false)
     }
   }
 
-  const closeCoursesDialog = () => {
-    setCoursesOpen(false)
-    if (coursesChanged) void loadReport()
+  const closeProductsDialog = () => {
+    setProductsOpen(false)
+    if (productsChanged) void loadReport()
   }
 
-  const changeCourse = async (productId: number, action: 'include' | 'exclude' | 'reset', flatFee?: number | null) => {
+  const changeProduct = async (productId: number, action: 'include' | 'exclude' | 'reset', flatFee?: number | null) => {
     if (!selectedPartner) return
-    setCourseBusyId(productId)
-    setCoursesError(null)
+    setProductBusyId(productId)
+    setProductsError(null)
     try {
-      setPartnerCourses(await setPartnerProductApi(selectedPartner.id, productId, action, flatFee))
+      setPartnerProducts(await setPartnerProductApi(selectedPartner.id, productId, action, flatFee))
       setFeeDrafts((current) => {
         const next = { ...current }
         delete next[productId]
         return next
       })
-      setCoursesChanged(true)
+      setProductsChanged(true)
     } catch (saveError) {
-      setCoursesError(saveError instanceof Error ? saveError.message : 'Unable to update the partner courses.')
+      setProductsError(saveError instanceof Error ? saveError.message : 'Unable to update the partner products.')
     } finally {
-      setCourseBusyId(null)
+      setProductBusyId(null)
     }
   }
 
-  const saveCourseFee = (course: PartnerProduct) => {
-    const draft = (feeDrafts[course.productId] ?? '').trim()
+  const saveProductFee = (product: PartnerProduct) => {
+    const draft = (feeDrafts[product.productId] ?? '').trim()
     if (draft === '') {
-      // Blank means "use the share %": drop a custom fee, or fall back to the Academy default for linked courses.
-      void changeCourse(course.productId, course.source === 'academy' ? 'reset' : 'include', null)
+      // Blank means "use the share %": drop a custom fee, or fall back to the Academy default for linked products.
+      void changeProduct(product.productId, product.source === 'academy' ? 'reset' : 'include', null)
       return
     }
-    void changeCourse(course.productId, 'include', Number(draft))
+    void changeProduct(product.productId, 'include', Number(draft))
   }
 
-  const removeCourse = (course: PartnerProduct) =>
-    changeCourse(course.productId, course.source === 'academy' ? 'exclude' : 'reset')
+  const removeProduct = (product: PartnerProduct) =>
+    changeProduct(product.productId, product.source === 'academy' ? 'exclude' : 'reset')
 
-  const addableCourses = (partnerCourses?.available ?? [])
-    .filter((course) => !courseSearch.trim() || course.title.toLowerCase().includes(courseSearch.trim().toLowerCase()))
+  const addableProducts = (partnerProducts?.available ?? [])
+    .filter((product) => !productSearch.trim() || product.title.toLowerCase().includes(productSearch.trim().toLowerCase()))
 
-  // Edit the selected partner's default share % (course-specific flat fees are not affected)
+  const assignedProducts = (partnerProducts?.assigned ?? [])
+    .filter((product) => !assignedProductSearch.trim() || product.title.toLowerCase().includes(assignedProductSearch.trim().toLowerCase()))
+
+  // Edit the selected partner's default share % (product-specific flat fees are not affected)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareValue, setShareValue] = useState('')
   const [shareSaving, setShareSaving] = useState(false)
@@ -370,7 +376,7 @@ export function SalesPartnerReportsPage() {
       'Transaction Date',
       'Order ID',
       'Customer',
-      'Course Title',
+      'Product Title',
       'State',
       'Quantity',
       'Gross Sale ($)',
@@ -521,7 +527,7 @@ export function SalesPartnerReportsPage() {
                 <span>{selectedPartner.name}</span>
               </div>
               <div className="h-4 w-px bg-blue-200" />
-              <div>Partner Share is calculated from each course's vendor payment system rate.</div>
+              <div>Partner Share is calculated from each product's vendor payment system rate.</div>
               <div className="h-4 w-px bg-blue-200" />
               <div>
                 Default share: <span className="font-semibold">{selectedPartner.partnerSharePct !== null && selectedPartner.partnerSharePct !== undefined ? `${selectedPartner.partnerSharePct}%` : 'Not set'}</span>
@@ -532,7 +538,7 @@ export function SalesPartnerReportsPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="border shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Orders</CardTitle>
@@ -561,6 +567,16 @@ export function SalesPartnerReportsPage() {
           <CardContent>
             <div className="text-2xl font-bold text-amber-700">{loading ? <Skeleton className="h-8 w-24" /> : formatUSD(reportData?.summary.totalStripeFees || 0)}</div>
             <p className="text-xs text-muted-foreground mt-1">Total card processing fees</p>
+          </CardContent>
+        </Card>
+        <Card className="border shadow-sm bg-teal-50/50 border-teal-200">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-teal-900">Partner Payout</CardTitle>
+            <DollarSign className="h-4 w-4 text-teal-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-teal-700">{loading ? <Skeleton className="h-8 w-24" /> : formatUSD(reportData?.summary.totalPartnerShare || 0)}</div>
+            <p className="text-xs text-teal-800/80 mt-1">Total partner share for selected period</p>
           </CardContent>
         </Card>
         <Card className="border shadow-sm bg-blue-50/40 border-blue-200">
@@ -597,24 +613,24 @@ export function SalesPartnerReportsPage() {
               <p className="mt-1 text-xs text-muted-foreground">Try selecting a different partner or adjusting the date range filter.</p>
             </div>
           ) : (
-            <TopScrollbarContainer className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 border-b">
+            <TopScrollbarContainer className="max-h-[70vh] overflow-auto">
+              <table className="w-full min-w-[1400px] text-xs sm:text-sm">
+                <thead className="bg-blue-50 text-xs uppercase tracking-wider text-slate-500 border-b">
                   <tr>
-                    <th className="px-4 py-3 text-left font-semibold">Date</th>
-                    <th className="px-4 py-3 text-left font-semibold">Order ID</th>
-                    <th className="px-4 py-3 text-left font-semibold">Customer</th>
-                    <th className="px-4 py-3 text-left font-semibold max-w-[280px]">Course Title</th>
-                    <th className="px-3 py-3 text-center font-semibold">State</th>
-                    <th className="px-3 py-3 text-center font-semibold">Qty</th>
-                    <th className="px-4 py-3 text-right font-semibold">Gross Sale</th>
-                    <th className="px-3 py-3 text-right font-semibold text-slate-500">Discounts</th>
-                    <th className="px-3 py-3 text-right font-semibold text-slate-500">Refunds</th>
-                    <th className="px-4 py-3 text-right font-semibold text-emerald-700">Net Sales</th>
-                    <th className="px-4 py-3 text-right font-semibold text-amber-700">Stripe Fee</th>
-                    <th className="px-4 py-3 text-right font-semibold text-blue-700">Partner Share</th>
-                    <th className="px-4 py-3 text-right font-bold text-slate-900 bg-blue-50/50">Remittance</th>
-                    <th className="px-4 py-3 text-left font-semibold">Stripe Transaction ID</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Date</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Order ID</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Customer</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold max-w-[280px]">Product Title</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-center font-semibold">State</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-center font-semibold">Qty</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold">Gross Sale</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-right font-semibold text-slate-500">Discounts</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-right font-semibold text-slate-500">Refunds</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-emerald-700">Net Sales</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-amber-700">Stripe Fee</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-blue-700">Partner Share</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-bold text-slate-900">Remittance</th>
+                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Stripe Transaction ID</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -662,41 +678,42 @@ export function SalesPartnerReportsPage() {
         </CardContent>
       </Card>
 
-      {/* Manage Partner Courses Dialog */}
-      <Dialog open={coursesOpen} onOpenChange={(open) => { if (!open) closeCoursesDialog() }}>
+      {/* Manage Partner Products Dialog */}
+      <Dialog open={productsOpen} onOpenChange={(open) => { if (!open) closeProductsDialog() }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{coursesView === 'add' ? 'Add course for' : 'Courses for'} {selectedPartner?.name}</DialogTitle>
+            <DialogTitle>{productsView === 'add' ? 'Add product for' : 'Products for'} {selectedPartner?.name}</DialogTitle>
             <DialogDescription>
-              {coursesView === 'add'
-                ? 'Pick a course to assign to this partner. Its sales will be reported for them.'
-                : 'Sales of these courses are reported for this partner. A fixed fee replaces the share % for that course; leave it blank to use the share %.'}
+              {productsView === 'add'
+                ? 'Pick a product, including packages, to assign to this partner. Its sales will be reported for them.'
+                : 'Sales of these products, including packages, are reported for this partner. A fixed fee replaces the share % for that product; leave it blank to use the share %.'}
             </DialogDescription>
           </DialogHeader>
 
-          {coursesLoading ? (
+          {productsLoading ? (
             <div className="space-y-2">{Array.from({ length: 5 }).map((_, index) => <Skeleton key={index} className="h-10 w-full" />)}</div>
           ) : null}
-          {coursesError ? <p role="alert" className="text-xs text-red-700">{coursesError}</p> : null}
+          {productsError ? <p role="alert" className="text-xs text-red-700">{productsError}</p> : null}
 
-          {partnerCourses ? (
+          {partnerProducts ? (
             <div className="space-y-5">
-              {coursesView === 'edit' ? (
+              {productsView === 'edit' ? (
               <section>
-                <h3 className="mb-2 text-sm font-semibold">Assigned courses ({partnerCourses.assigned.length})</h3>
+                <h3 className="mb-2 text-sm font-semibold">Assigned Products ({partnerProducts.assigned.length})</h3>
+                <div className="relative mb-2"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={assignedProductSearch} onChange={(event) => setAssignedProductSearch(event.target.value)} placeholder="Search assigned products" aria-label="Search assigned products" className="h-10 pl-9" /></div>
                 <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
-                  {partnerCourses.assigned.map((course) => {
-                    const draft = feeDrafts[course.productId]
-                    const currentFee = course.flatFee === null ? '' : String(course.flatFee)
+                  {assignedProducts.map((product) => {
+                    const draft = feeDrafts[product.productId]
+                    const currentFee = product.flatFee === null ? '' : String(product.flatFee)
                     const dirty = draft !== undefined && draft.trim() !== currentFee
                     return (
-                      <div key={course.productId} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
+                      <div key={product.productId} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
                         <div className="min-w-0 flex-1">
-                          <p className="break-words text-slate-900">{course.title}</p>
+                          <p className="break-words text-slate-900">{product.title}</p>
                           <p className="text-xs text-muted-foreground">
-                            {course.source === 'manual' ? 'Added manually' : 'From Academy assignment'}
-                            {course.feeSource === 'built-in' ? ' · built-in fixed fee' : ''}
-                            {course.noFee ? ' · no partner fee' : ''}
+                            {product.source === 'manual' ? 'Added manually' : 'From Academy assignment'}
+                            {product.feeSource === 'built-in' ? ' · built-in fixed fee' : ''}
+                            {product.noFee ? ' · no partner fee' : ''}
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -706,23 +723,23 @@ export function SalesPartnerReportsPage() {
                             min={0}
                             step={0.01}
                             placeholder="Use %"
-                            aria-label={`Fixed fee for ${course.title}`}
+                            aria-label={`Fixed fee for ${product.title}`}
                             value={draft ?? currentFee}
-                            onChange={(event) => setFeeDrafts((current) => ({ ...current, [course.productId]: event.target.value }))}
+                            onChange={(event) => setFeeDrafts((current) => ({ ...current, [product.productId]: event.target.value }))}
                             className="h-8 w-24 text-xs"
                           />
                           {dirty ? (
-                            <Button size="sm" className="h-8 px-2 text-xs" disabled={courseBusyId === course.productId} onClick={() => saveCourseFee(course)}>Save</Button>
+                            <Button size="sm" className="h-8 px-2 text-xs" disabled={productBusyId === product.productId} onClick={() => saveProductFee(product)}>Save</Button>
                           ) : null}
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button type="button" size="icon" variant="ghost" disabled={courseBusyId === course.productId} aria-label={`Actions for ${course.title}`} className="h-8 w-8 text-slate-500 hover:text-slate-900">
+                              <Button type="button" size="icon" variant="ghost" disabled={productBusyId === product.productId} aria-label={`Actions for ${product.title}`} className="h-8 w-8 text-slate-500 hover:text-slate-900">
                                 <MoreHorizontal className="h-4 w-4" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onSelect={() => void removeCourse(course)} className="text-red-700 focus:text-red-800">
-                                <Trash2 className="mr-2 h-4 w-4" />Remove course
+                              <DropdownMenuItem onSelect={() => void removeProduct(product)} className="text-red-700 focus:text-red-800">
+                                <Trash2 className="mr-2 h-4 w-4" />Remove product
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -730,32 +747,32 @@ export function SalesPartnerReportsPage() {
                       </div>
                     )
                   })}
-                  {partnerCourses.assigned.length === 0 ? <p className="px-3 py-6 text-center text-sm text-slate-500">No courses assigned yet.</p> : null}
+                  {assignedProducts.length === 0 ? <p className="px-3 py-6 text-center text-sm text-slate-500">{partnerProducts.assigned.length === 0 ? 'No products assigned yet.' : 'No matching products.'}</p> : null}
                 </div>
               </section>
               ) : null}
 
-              {coursesView === 'add' ? (
+              {productsView === 'add' ? (
               <section>
-                <h3 className="mb-2 text-sm font-semibold">Add a course</h3>
-                <div className="relative mb-2"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={courseSearch} onChange={(event) => setCourseSearch(event.target.value)} placeholder="Search courses" className="h-10 pl-9" /></div>
+                <h3 className="mb-2 text-sm font-semibold">Add a product</h3>
+                <div className="relative mb-2"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Search products" className="h-10 pl-9" /></div>
                 <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
-                  {addableCourses.slice(0, 100).map((course) => (
-                    <div key={course.productId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                      <span className="min-w-0 break-words text-slate-800">{course.title}</span>
-                      <Button type="button" size="sm" variant="outline" disabled={courseBusyId === course.productId} onClick={() => void changeCourse(course.productId, 'include', null)}><Plus className="mr-1.5 h-3.5 w-3.5" />Add</Button>
+                  {addableProducts.slice(0, 100).map((product) => (
+                    <div key={product.productId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <span className="min-w-0 break-words text-slate-800">{product.title}</span>
+                      <Button type="button" size="sm" variant="outline" disabled={productBusyId === product.productId} onClick={() => void changeProduct(product.productId, 'include', null)}><Plus className="mr-1.5 h-3.5 w-3.5" />Add</Button>
                     </div>
                   ))}
-                  {addableCourses.length === 0 ? <p className="px-3 py-6 text-center text-sm text-slate-500">No matching courses.</p> : null}
+                  {addableProducts.length === 0 ? <p className="px-3 py-6 text-center text-sm text-slate-500">No matching products.</p> : null}
                 </div>
-                {addableCourses.length > 100 ? <p className="mt-1 text-xs text-slate-500">Showing the first 100 of {addableCourses.length}. Narrow the search to see more.</p> : null}
+                {addableProducts.length > 100 ? <p className="mt-1 text-xs text-slate-500">Showing the first 100 of {addableProducts.length}. Narrow the search to see more.</p> : null}
               </section>
               ) : null}
             </div>
           ) : null}
 
           <DialogFooter className="gap-2 sm:space-x-0">
-            {backToManage(closeCoursesDialog)}
+            {backToManage(closeProductsDialog)}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -773,8 +790,8 @@ export function SalesPartnerReportsPage() {
             {[
               { icon: Plus, label: 'Add partner', hint: 'Create a new partner', run: openAddPartnerDialog },
               { icon: Pencil, label: 'Edit share %', hint: 'Change the default partner share', run: openShareDialog },
-              { icon: Plus, label: 'Add course', hint: 'Assign more courses to this partner', run: () => void openCoursesDialog('add') },
-              { icon: BookOpen, label: 'Edit courses', hint: 'Review assigned courses, set fixed fees or remove', run: () => void openCoursesDialog('edit') },
+              { icon: Plus, label: 'Add Product', hint: 'Assign more products to this partner', run: () => void openProductsDialog('add') },
+              { icon: BookOpen, label: 'Edit Products', hint: 'Review assigned products, set fixed fees or remove', run: () => void openProductsDialog('edit') },
               { icon: Mail, label: 'Reconciliation report', hint: 'Email schedule and preview', run: openSettingsDialog },
             ].map((option) => (
               <button
@@ -833,7 +850,7 @@ export function SalesPartnerReportsPage() {
             <div className="space-y-2">
               <Label htmlFor="new-partner-academy" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Academy partner ID</Label>
               <Input id="new-partner-academy" type="number" min={1} value={newPartner.academyId} onChange={(event) => setNewPartner({ ...newPartner, academyId: event.target.value })} className="h-10" />
-              <p className="text-xs text-muted-foreground">Links the partner's courses from the Academy payout-partner list. Without it, sales are matched by the partner name in the order source.</p>
+              <p className="text-xs text-muted-foreground">Links the partner's products from the Academy payout-partner list. Without it, sales are matched by the partner name in the order source.</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="new-partner-description" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</Label>
@@ -859,7 +876,7 @@ export function SalesPartnerReportsPage() {
           <DialogHeader>
             <DialogTitle>Edit partner share %</DialogTitle>
             <DialogDescription>
-              Default share for {selectedPartner?.name}. It applies to courses without a fixed per-course fee; courses with a fixed fee keep that fee.
+              Default share for {selectedPartner?.name}. It applies to products without a fixed per-product fee; products with a fixed fee keep that fee.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

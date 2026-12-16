@@ -111,8 +111,11 @@ export function SalesCustomersPage() {
 
       <Card className="border-slate-200 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.45)]">
         <CardHeader className="border-b border-slate-100 pb-4"><CardTitle className="text-base">Find Customers</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row">
-          <div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input placeholder="Search customer, email, or company" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void load(1, perPage) }} className="h-10 border-slate-200 pl-9" /></div>
+        <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-start">
+          <div className="flex-1">
+            <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input placeholder="Search name, email, company, or state" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void load(1, perPage) }} className="h-10 border-slate-200 pl-9" /></div>
+            <p className="mt-1.5 text-xs text-muted-foreground">Separate keywords with spaces; all keywords must match.</p>
+          </div>
           <Button type="button" onClick={() => void load(1, perPage)} disabled={loading} className="h-10 bg-slate-900 hover:bg-slate-800">Search</Button>
         </CardContent>
       </Card>

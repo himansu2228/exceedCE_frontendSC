@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ComponentType } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Bar,
@@ -17,7 +18,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { AlertTriangle, DollarSign, ShoppingCart, Activity, Percent } from 'lucide-react'
+import { AlertTriangle, CalendarDays, DollarSign, ShoppingCart, Activity, Percent, Download, UsersRound } from 'lucide-react'
+import * as XLSX from 'xlsx-js-style'
 import { getSalesDashboard, getSalesCustomerCohort, getSalesAttributionBySource } from '@/lib/api'
 import type { SalesDashboardResponse, CustomerCohortAnalysis, SalesAttributionBySource } from '@/lib/api'
 import { DateRangeFilter, type DateRangeValue } from '@/components/filters/DateRangeFilter'
@@ -211,6 +213,13 @@ export function SalesDashboardPage() {
     return `Showing data for ${from} - ${to}`
   }, [dateRange.fromDate, dateRange.toDate])
 
+  const cohortPeriodLabel =
+    appliedRange.fromDate && appliedRange.toDate
+      ? appliedRange.fromDate === appliedRange.toDate
+        ? formatHeaderDate(appliedRange.fromDate)
+        : `${formatHeaderDate(appliedRange.fromDate)} - ${formatHeaderDate(appliedRange.toDate)}`
+      : 'All available history'
+
   const load = async (range: DateRangeValue = dateRange) => {
     try {
       setLoading(true)
@@ -308,10 +317,40 @@ export function SalesDashboardPage() {
   ]
   const totalOrderStatuses = orderStatusData.reduce((sum, item) => sum + item.value, 0)
   const attributionSources = attributionData?.sources ?? []
-  const attributionChartData = attributionSources.slice(0, 12).map((source, idx) => ({
+  const attributionChartData = attributionSources.map((source, idx) => ({
     ...source,
     color: SOURCE_COLORS[idx % SOURCE_COLORS.length],
   }))
+  const attributionChartHeight = Math.max(480, attributionChartData.length * 42)
+
+  const exportAttributionSources = () => {
+    if (attributionSources.length === 0) return
+
+    const worksheet = XLSX.utils.json_to_sheet(
+      attributionSources.map((source) => ({
+        Source: source.source,
+        Customers: source.customerCount,
+        Orders: source.orderCount,
+        Revenue: source.revenue,
+        'Revenue Share (%)': source.percentOfRevenue,
+      }))
+    )
+    worksheet['!cols'] = [
+      { wch: 32 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 20 },
+    ]
+
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Sales Attribution')
+    const rangeSuffix =
+      appliedRange.fromDate && appliedRange.toDate
+        ? `${appliedRange.fromDate}-to-${appliedRange.toDate}`
+        : 'all-history'
+    XLSX.writeFile(workbook, `sales-attribution-${rangeSuffix}.xlsx`)
+  }
 
   return (
     <div className="space-y-6 pb-8 animate-fadeIn">
@@ -418,15 +457,15 @@ export function SalesDashboardPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-  <Card className="min-w-0 overflow-hidden">
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader>
-            <CardTitle>Revenue by Course (Top 10)</CardTitle>
-            <p className="text-sm text-muted-foreground">Highest-grossing products and courses.</p>
+            <CardTitle>Revenue by Product (Top 10)</CardTitle>
+            <p className="text-sm text-muted-foreground">Highest-grossing products, including packages.</p>
           </CardHeader>
           <CardContent>
             <div className="h-[22rem] rounded-xl border border-teal-100 bg-gradient-to-br from-teal-50/70 to-white p-3 sm:h-[26rem]">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.revenueByCourse} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 4 }} barCategoryGap="18%">
+                <BarChart data={data.revenueByProduct ?? data.revenueByCourse} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 4 }} barCategoryGap="18%">
                   <CartesianGrid strokeDasharray="3 3" stroke="#ccfbf1" />
                   <XAxis type="number" />
                   <YAxis
@@ -444,7 +483,33 @@ export function SalesDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden">
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader>
+            <CardTitle>Revenue by Course (Top 10)</CardTitle>
+            <p className="text-sm text-muted-foreground">Highest-grossing individual courses (excludes packages).</p>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[22rem] rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50/70 to-white p-3 sm:h-[26rem]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.revenueByIndividualCourse ?? []} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 4 }} barCategoryGap="18%">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#d1fae5" />
+                  <XAxis type="number" />
+                  <YAxis
+                    dataKey="course"
+                    type="category"
+                    width={190}
+                    interval={0}
+                    tick={<CourseAxisTick />}
+                  />
+                  <Tooltip content={<CustomCourseTooltip />} />
+                  <Bar dataKey="revenue" fill="#059669" radius={[0, 6, 6, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="overflow-hidden lg:col-span-2">
           <CardHeader>
             <CardTitle>Order Status Mix</CardTitle>
             <p className="text-sm text-muted-foreground">
@@ -530,120 +595,47 @@ export function SalesDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Customer Cohorts</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Sales breakdown by new vs returning customers based on first order date.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 xl:grid-cols-[0.9fr_1.1fr]">
-              <div className="relative h-72 rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-white p-2">
-                <div className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center">
-                  <div className="rounded-full border border-slate-200 bg-white px-5 py-3 text-center shadow-sm">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Total Customers</p>
-                    <p className="text-2xl font-semibold text-slate-900">
-                      {cohortData
-                        ? (cohortData.new.customerCount + cohortData.returning.customerCount).toLocaleString()
-                        : '-'}
-                    </p>
-                  </div>
+        <Card className="relative overflow-hidden lg:col-span-2">
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500" />
+          <CardHeader className="pb-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100">
+                  <UsersRound className="h-5 w-5" />
                 </div>
-                <div className="relative z-10 h-full w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={
-                          cohortData
-                            ? [
-                              {
-                                name: 'New Customers',
-                                value: cohortData.new.customerCount,
-                                color: '#3b82f6',
-                              },
-                              {
-                                name: 'Returning Customers',
-                                value: cohortData.returning.customerCount,
-                                color: '#8b5cf6',
-                              },
-                            ]
-                            : []
-                        }
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={72}
-                        outerRadius={102}
-                        paddingAngle={3}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      >
-                        {cohortData && [
-                          { name: 'New Customers', value: cohortData.new.customerCount, color: '#3b82f6' },
-                          { name: 'Returning Customers', value: cohortData.returning.customerCount, color: '#8b5cf6' },
-                        ].map((cohort) => (
-                          <Cell key={cohort.name} fill={cohort.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#ffffff',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '8px',
-                          boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
-                        }}
-                        formatter={(value) => Number(value ?? 0).toLocaleString()}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                <div>
+                  <CardTitle>Customer Cohorts</CardTitle>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Unique customers with at least one order in the selected period.
+                  </p>
                 </div>
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 xl:self-center">
-                {cohortData && [
-                  { name: 'New Customers', ...cohortData.new, color: '#3b82f6' },
-                  { name: 'Returning Customers', ...cohortData.returning, color: '#8b5cf6' },
-                ].map((cohort) => (
-                  <div
-                    key={cohort.name}
-                    className="rounded-xl border border-slate-200 bg-white/90 px-4 py-3 shadow-sm"
-                  >
-                    <div className="flex h-full flex-col justify-between gap-4">
-                      <div className="flex-1">
-                        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: cohort.color }} />
-                          {cohort.name}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-600">
-                          {cohort.customerCount} customers • {cohort.totalOrders} orders
-                        </p>
-                      </div>
-                      <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-3">
-                        <div>
-                          <p className="text-[11px] font-medium uppercase text-slate-500">Revenue</p>
-                          <p className="text-sm font-semibold text-slate-900">
-                            {formatCurrency(cohort.revenue)}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[11px] font-medium uppercase text-slate-500">Share</p>
-                          <p className="text-sm font-semibold text-slate-900">{cohort.percentOfRevenue.toFixed(1)}%</p>
-                        </div>
-                        <div>
-                          <p className="text-[11px] font-medium uppercase text-slate-500">Avg Value</p>
-                          <p className="text-sm font-semibold text-slate-900">
-                            {formatCurrency(cohort.avgCustomerValue)}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div className="inline-flex items-center gap-2 self-start rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 sm:self-auto">
+                <CalendarDays className="h-3.5 w-3.5 text-indigo-600" />
+                {cohortPeriodLabel}
               </div>
             </div>
-
-            <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800">
-              New customers = first order within 90 days. Returning customers = first order 90+ days ago.
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="relative overflow-hidden rounded-2xl border border-indigo-100 bg-gradient-to-br from-slate-50 via-indigo-50/70 to-white px-5 py-6 sm:px-7">
+              <div className="pointer-events-none absolute -right-8 -top-16 h-48 w-48 rounded-full bg-indigo-200/25 blur-2xl" />
+              <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-700">
+                    Unique customers
+                  </p>
+                  <p className="mt-2 text-sm text-slate-600">
+                    Each customer is counted once, regardless of order count.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 self-start rounded-xl border border-white/80 bg-white/80 px-4 py-2 shadow-sm sm:self-auto">
+                  <UsersRound className="h-5 w-5 text-indigo-600" />
+                  <p className="text-4xl font-semibold tracking-tight text-slate-950">
+                    {cohortData ? cohortData.totalCustomers.toLocaleString() : '-'}
+                  </p>
+                  <span className="pt-3 text-xs font-medium text-slate-500">customers</span>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -657,49 +649,63 @@ export function SalesDashboardPage() {
                   Revenue breakdown by marketing channel or sales source.
                 </p>
               </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                <span className="font-semibold text-slate-900">{attributionSources.length}</span> sources tracked
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                  <span className="font-semibold text-slate-900">{attributionSources.length}</span> sources tracked
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={attributionSources.length === 0}
+                  onClick={exportAttributionSources}
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  Export Excel
+                </Button>
               </div>
             </div>
           </CardHeader>
           <CardContent>
             {attributionSources.length > 0 ? (
               <div className="space-y-4">
-                <div className="h-[30rem] rounded-xl border border-blue-100 bg-gradient-to-br from-slate-50 via-blue-50/60 to-white p-3" aria-label="Revenue by sales source chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={attributionChartData}
-                      layout="vertical"
-                      margin={{ top: 8, right: 24, bottom: 8, left: 24 }}
-                      barCategoryGap="20%"
-                    >
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#dbeafe" />
-                      <XAxis type="number" tickFormatter={(value) => formatCompactCurrency(Number(value || 0))} />
-                      <YAxis
-                        dataKey="source"
-                        type="category"
-                        width={190}
-                        interval={0}
-                        tickMargin={10}
-                        tickFormatter={(value) => truncateSourceLabel(String(value || ''))}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#ffffff',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '8px',
-                          boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
-                        }}
-                        formatter={(value) => formatCurrency(Number(value ?? 0))}
-                        labelFormatter={(label) => String(label)}
-                      />
-                      <Bar dataKey="revenue" radius={[0, 6, 6, 0]}>
-                        {attributionChartData.map((source) => (
-                          <Cell key={source.source} fill={source.color} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="max-h-[36rem] overflow-y-auto rounded-xl border border-blue-100 bg-gradient-to-br from-slate-50 via-blue-50/60 to-white p-3" aria-label="Revenue by sales source chart">
+                  <div style={{ height: `${attributionChartHeight}px` }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={attributionChartData}
+                        layout="vertical"
+                        margin={{ top: 8, right: 24, bottom: 8, left: 24 }}
+                        barCategoryGap="20%"
+                      >
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#dbeafe" />
+                        <XAxis type="number" tickFormatter={(value) => formatCompactCurrency(Number(value || 0))} />
+                        <YAxis
+                          dataKey="source"
+                          type="category"
+                          width={190}
+                          interval={0}
+                          tickMargin={10}
+                          tickFormatter={(value) => truncateSourceLabel(String(value || ''))}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '8px',
+                            boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
+                          }}
+                          formatter={(value) => formatCurrency(Number(value ?? 0))}
+                          labelFormatter={(label) => String(label)}
+                        />
+                        <Bar dataKey="revenue" radius={[0, 6, 6, 0]}>
+                          {attributionChartData.map((source) => (
+                            <Cell key={source.source} fill={source.color} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
