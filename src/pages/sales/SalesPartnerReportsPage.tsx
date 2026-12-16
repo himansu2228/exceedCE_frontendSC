@@ -28,6 +28,7 @@ import {
   type PartnerReportSettings,
   type ReportFrequency,
 } from '@/lib/api'
+import { TopScrollbarContainer } from '@/components/ui/top-scrollbar'
 
 const WEEKDAY_OPTIONS = [
   { value: '0', label: 'Sunday' },
@@ -596,7 +597,7 @@ export function SalesPartnerReportsPage() {
               <p className="mt-1 text-xs text-muted-foreground">Try selecting a different partner or adjusting the date range filter.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <TopScrollbarContainer className="overflow-x-auto">
               <table className="w-full text-xs sm:text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 border-b">
                   <tr>
@@ -656,7 +657,7 @@ export function SalesPartnerReportsPage() {
                   </tr>
                 </tfoot>
               </table>
-            </div>
+            </TopScrollbarContainer>
           )}
         </CardContent>
       </Card>
