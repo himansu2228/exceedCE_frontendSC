@@ -37,6 +37,7 @@ import {
 } from '@/lib/api'
 import { exportCouponsToXlsx } from '@/lib/exportCoupons'
 import { formatCurrency } from './shared'
+import { TopScrollbarContainer } from '@/components/ui/top-scrollbar'
 
 export function SalesCouponsPage() {
   const [coupons, setCoupons] = useState<CouponItem[]>([])
@@ -719,7 +720,7 @@ export function SalesCouponsPage() {
           </div>
 
           {/* Orders Table */}
-          <div className="min-h-0 flex-1 overflow-auto rounded-md border border-slate-200">
+          <div className="flex min-h-0 flex-1 flex-col"><TopScrollbarContainer className="min-h-0 flex-1 overflow-auto rounded-md border border-slate-200">
             {loadingOrders ? (
               <div className="space-y-3 p-6">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -782,7 +783,7 @@ export function SalesCouponsPage() {
                 </tbody>
               </table>
             )}
-          </div>
+          </TopScrollbarContainer></div>
         </DialogContent>
       </Dialog>
     </div>

@@ -803,8 +803,23 @@ export interface DashboardUserListItem {
 }
 
 // Dashboard
-export async function getDashboardStats(): Promise<DashboardStats> {
-  return fetchApi<DashboardStats>('/dashboard/stats')
+// Optional inclusive YYYY-MM-DD range for the Dashboard tab; submissions are dated by when they were reported.
+export interface DashboardDateRange {
+  fromDate?: string
+  toDate?: string
+}
+
+function dashboardRangeQuery(range?: DashboardDateRange, extra: Record<string, string | number> = {}): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(extra)) params.set(key, String(value))
+  if (range?.fromDate) params.set('fromDate', range.fromDate)
+  if (range?.toDate) params.set('toDate', range.toDate)
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
+
+export async function getDashboardStats(range?: DashboardDateRange): Promise<DashboardStats> {
+  return fetchApi<DashboardStats>(`/dashboard/stats${dashboardRangeQuery(range)}`)
 }
 
 // Courses
@@ -1031,8 +1046,8 @@ export interface RecentActivity {
   error_message: string | null
 }
 
-export async function getRecentActivity(limit: number = 10): Promise<RecentActivity[]> {
-  return fetchApi<RecentActivity[]>(`/submissions/recent?limit=${limit}`)
+export async function getRecentActivity(limit: number = 10, range?: DashboardDateRange): Promise<RecentActivity[]> {
+  return fetchApi<RecentActivity[]>(`/submissions/recent${dashboardRangeQuery(range, { limit })}`)
 }
 
 // Submission trends
@@ -1043,8 +1058,8 @@ export interface SubmissionTrend {
   successful: number
 }
 
-export async function getSubmissionTrend(days: number = 7): Promise<SubmissionTrend[]> {
-  return fetchApi<SubmissionTrend[]>(`/submissions/trend?days=${days}`)
+export async function getSubmissionTrend(days: number = 7, range?: DashboardDateRange): Promise<SubmissionTrend[]> {
+  return fetchApi<SubmissionTrend[]>(`/submissions/trend${dashboardRangeQuery(range, { days })}`)
 }
 
 // Course breakdown
@@ -1054,8 +1069,8 @@ export interface CourseBreakdown {
   submitted: number
 }
 
-export async function getCourseBreakdown(): Promise<CourseBreakdown[]> {
-  return fetchApi<CourseBreakdown[]>('/courses/breakdown')
+export async function getCourseBreakdown(range?: DashboardDateRange): Promise<CourseBreakdown[]> {
+  return fetchApi<CourseBreakdown[]>(`/courses/breakdown${dashboardRangeQuery(range)}`)
 }
 
 // Notifications
@@ -1322,6 +1337,37 @@ export interface ReopenHawaiiCourseResult {
   message: string
 }
 
+export interface HawaiiSubmittedAttendee {
+  id: string
+  licenseNumber: string
+  completionDate: string | null
+  submitStatus: string
+}
+
+export interface UpdateHawaiiCompletionDateResult {
+  success: boolean
+  attendee_id: string
+  license_number?: string
+  previous_completion_date?: string | null
+  completion_date: string
+  message: string
+}
+
+export interface HawaiiEarnedCreditDate {
+  attendee_id: string
+  credit_earned_date: string | null
+  status: 'available' | 'missing' | 'ambiguous'
+}
+
+export interface UpdateHawaiiEarnedCreditDateResult {
+  success: boolean
+  attendee_id: string
+  license_number?: string
+  previous_credit_earned_date?: string | null
+  credit_earned_date: string
+  message: string
+}
+
 export async function getHawaiiPortalCourses(): Promise<{
   courses: HawaiiPortalCourse[]
   closed_count: number
@@ -1336,6 +1382,51 @@ export async function reopenHawaiiCourse(courseId: string): Promise<ReopenHawaii
   return fetchApi<ReopenHawaiiCourseResult>(
     `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/reopen`,
     { method: 'POST' },
+  )
+}
+
+export async function getHawaiiSubmittedAttendees(courseId: string): Promise<{
+  course: HawaiiPortalCourse
+  attendees: HawaiiSubmittedAttendee[]
+}> {
+  return fetchApi<{ course: HawaiiPortalCourse; attendees: HawaiiSubmittedAttendee[] }>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/submitted-attendees`,
+  )
+}
+
+export async function getHawaiiEarnedCreditDates(courseId: string): Promise<{
+  credits: HawaiiEarnedCreditDate[]
+}> {
+  return fetchApi<{ credits: HawaiiEarnedCreditDate[] }>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/earned-credit-dates`,
+  )
+}
+
+export async function updateHawaiiSubmittedCompletionDate(
+  courseId: string,
+  attendeeId: string,
+  completionDate: string,
+): Promise<UpdateHawaiiCompletionDateResult> {
+  return fetchApi<UpdateHawaiiCompletionDateResult>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/attendees/${encodeURIComponent(attendeeId)}/completion-date`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ completionDate }),
+    },
+  )
+}
+
+export async function updateHawaiiEarnedCreditDate(
+  courseId: string,
+  attendeeId: string,
+  creditEarnedDate: string,
+): Promise<UpdateHawaiiEarnedCreditDateResult> {
+  return fetchApi<UpdateHawaiiEarnedCreditDateResult>(
+    `/roster-pipeline/hi/courses/${encodeURIComponent(courseId)}/attendees/${encodeURIComponent(attendeeId)}/earned-credit-date`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ creditEarnedDate }),
+    },
   )
 }
 
@@ -1513,6 +1604,13 @@ export async function getLogsPaginated(options?: {
 }
 
 // Settings
+export interface NotificationAutomationSetting {
+  enabled: boolean
+  sendToUser: boolean
+  sendToAdmins: boolean
+  customRecipients: string
+}
+
 export interface Settings {
   // ExceedCE
   exceedce_base_url: string
@@ -1540,6 +1638,7 @@ export interface Settings {
   email_on_error: boolean
   email_recipients: string
   email_students_on_report?: boolean
+  notification_automations: Record<string, NotificationAutomationSetting>
 }
 
 export interface NotificationTestEmailResult {

@@ -13,7 +13,9 @@ import {
 } from '@/lib/api'
 import { getActiveState, getTenantAccessProfile } from '@/lib/auth'
 import { getRosterSwitchOptions, toPipelineStateCode } from '@/lib/ceBrokerPipeline'
+import { formatDateTime } from '@/lib/utils'
 import { HawaiiClosedCoursesCard } from '@/components/roster/HawaiiClosedCoursesCard'
+import { HawaiiSubmittedCreditsEditor } from '@/components/roster/HawaiiSubmittedCreditsEditor'
 import { PaginationControls } from '@/components/ui/pagination-controls'
 import { DateRangeFilter, type DateRangeValue } from '@/components/filters/DateRangeFilter'
 
@@ -189,7 +191,12 @@ export function RosterPostingEntriesPage() {
         </Alert>
       )}
 
-      {activeStateCode === 'HI' && <HawaiiClosedCoursesCard />}
+      {activeStateCode === 'HI' && (
+        <>
+          <HawaiiClosedCoursesCard />
+          <HawaiiSubmittedCreditsEditor />
+        </>
+      )}
 
       <Card>
         <CardHeader>
@@ -295,7 +302,11 @@ export function RosterPostingEntriesPage() {
                         <td className="py-3 px-2 font-medium">{entry.first_name} {entry.last_name}</td>
                         <td className="py-3 px-2">{entry.licenseNumber || '-'}</td>
                         <td className="py-3 px-2">{entry.course_name}</td>
-                        <td className="py-3 px-2">{entry.completion_date ? new Date(entry.completion_date).toLocaleString() : '-'}</td>
+                        <td className="py-3 px-2">
+                          {entry.completion_date
+                            ? formatDateTime(entry.completion_date, activeStateCode === 'HI' ? 'Pacific/Honolulu' : undefined)
+                            : '-'}
+                        </td>
                         <td className="py-3 px-2 text-right">
                           <Button
                             size="sm"

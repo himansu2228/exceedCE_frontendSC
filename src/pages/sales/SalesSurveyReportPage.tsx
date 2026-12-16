@@ -42,6 +42,7 @@ import {
   COMMENT_CATEGORIES, RATING_LEVELS, classifyQuestion, collectComments, defaultQuestionLabel, lowRatingShare, parseRating,
   summarizeChoices, summarizeRatings, type CommentCategory, type QuestionConfigMap,
 } from '@/lib/surveyReport'
+import { TopScrollbarContainer } from '@/components/ui/top-scrollbar'
 
 const COMPARISON_COLORS = [
   '#0d9488',
@@ -1043,7 +1044,7 @@ export function SalesSurveyReportPage() {
           ) : comparisonView === 'table' ? (
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
               {/* Summary table */}
-              <div className="overflow-x-auto rounded-md border border-slate-200">
+              <div><TopScrollbarContainer className="overflow-x-auto rounded-md border border-slate-200">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-600">
                     <tr>
@@ -1099,7 +1100,7 @@ export function SalesSurveyReportPage() {
                     </tr>
                   </tfoot>
                 </table>
-              </div>
+              </TopScrollbarContainer></div>
 
               {/* Question-level Rating Comparison Matrix */}
               <div className="space-y-3">
@@ -1108,7 +1109,7 @@ export function SalesSurveyReportPage() {
                   <span className="text-xs text-slate-500">{comparisonQuestionMatrix.length} rating questions evaluated</span>
                 </div>
 
-                <div className="overflow-x-auto rounded-md border border-slate-200">
+                <div><TopScrollbarContainer className="overflow-x-auto rounded-md border border-slate-200">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase text-slate-600">
                       <tr>
@@ -1151,7 +1152,7 @@ export function SalesSurveyReportPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TopScrollbarContainer></div>
               </div>
             </div>
           ) : (

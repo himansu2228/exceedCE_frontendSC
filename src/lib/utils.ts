@@ -19,14 +19,18 @@ export function formatDate(dateStr: string | Date): string {
   })
 }
 
-export function formatDateTime(dateStr: string | Date): string {
-  const date = new Date(dateStr)
+export function formatDateTime(dateStr: string | Date, timeZone?: string): string {
+  const dateOnly = typeof dateStr === 'string' ? dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null
+  const date = dateOnly
+    ? new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])))
+    : new Date(dateStr)
   return date.toLocaleString('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: dateOnly ? 'UTC' : timeZone,
   })
 }
 

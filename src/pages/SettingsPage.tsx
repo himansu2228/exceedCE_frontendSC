@@ -28,7 +28,70 @@ import {
   AlertCircle,
   Mail,
 } from 'lucide-react'
-import { getSettings, saveSettings, resetSettings, sendNotificationTestEmail, type Settings } from '@/lib/api'
+import { useActiveStateCode } from '@/lib/useActiveStateCode'
+import { getSettings, saveSettings, resetSettings, sendNotificationTestEmail, type NotificationAutomationSetting, type Settings } from '@/lib/api'
+
+type NotificationAutomationDefinition = {
+  id: string
+  title: string
+  description: string
+  /** Shown only while one of these states is the Active State; omit for settings that apply to every state. */
+  states?: readonly string[]
+  /** Always on: cannot be switched off from Settings. */
+  required?: boolean
+}
+
+const COURSE_UPLOAD_FAILURE_RECIPIENT = 'info@exceedce.com'
+
+const notificationAutomationDefinitions: readonly NotificationAutomationDefinition[] = [
+  {
+    id: 'course_upload.failed',
+    title: 'Failed CE upload alert (all states)',
+    description: `Sent whenever any state's course completion is not uploaded because of an error, or a pipeline run fails. Always on and always sent to ${COURSE_UPLOAD_FAILURE_RECIPIENT}.`,
+    required: true,
+  },
+  { id: 'settings.updated', title: 'Settings changed', description: 'Dashboard configuration change alerts.' },
+  { id: 'webhook.course_completed', title: 'Webhook course completed', description: 'Course-completion webhook events.' },
+  { id: 'webhook.error', title: 'Webhook processing failed', description: 'Errors while processing a course-completion webhook.' },
+  { id: 'process.unhandled_rejection', title: 'Unhandled process rejection', description: 'Unhandled asynchronous process errors.' },
+  { id: 'process.uncaught_exception', title: 'Uncaught process exception', description: 'Uncaught application exceptions.' },
+  { id: 'pipeline.started', title: 'Pipeline started', description: 'Manually started pipeline runs.' },
+  { id: 'pipeline.cancelled', title: 'Pipeline cancelled', description: 'Cancelled pipeline runs.' },
+  { id: 'pipeline.completed', title: 'Pipeline completed report', description: 'Reports for manual pipeline runs without failures (runs with failures send the failed CE upload alert).' },
+  { id: 'roster_pipeline.selected_completed', title: 'Selected roster run report', description: 'Reports for selected roster entries without failures.' },
+  { id: 'roster_pipeline.started', title: 'Roster pipeline started', description: 'Manually started roster pipeline runs.' },
+  { id: 'roster_pipeline.completed', title: 'Roster pipeline completed report', description: 'Reports for manually started roster runs without failures.' },
+  { id: 'roster_pipeline.course_reopened', title: 'Course reopened', description: 'Course reopening events.' },
+  { id: 'scheduler.pipeline_completed', title: 'Scheduler "Run now" report', description: 'Reports for scheduler runs started with Run now. Scheduled runs email only when an upload fails.' },
+  { id: 'instructor.class_roster', title: 'Instructor class roster', description: 'Instructor class roster emails with workbook attachments.' },
+  { id: 'nc.class_roster', title: 'North Carolina class roster', description: 'North Carolina instructor roster emails.', states: ['NC'] },
+  { id: 'sales.partner_reconciliation_report', title: 'Partner reconciliation report', description: 'Scheduled partner reconciliation workbooks.' },
+  { id: 'student_ce_reported', title: 'Student CE reported', description: 'Student notices after successful live CE reporting.' },
+  { id: 'nv_roster_submission', title: 'Nevada roster submission', description: 'Nevada Real Estate Division roster filing emails.', states: ['NV'] },
+  { id: 'nv_evaluation_submission', title: 'Nevada evaluation submission', description: 'Nevada Form 612D evaluation emails.', states: ['NV'] },
+]
+
+const requiredAutomationIds = new Set(
+  notificationAutomationDefinitions.filter(({ required }) => required).map(({ id }) => id),
+)
+
+// Older event types the server still stores; their emails are now covered by the rows above.
+const legacyNotificationAutomationIds = [
+  'pipeline.error',
+  'roster_pipeline.selected_error',
+  'roster_pipeline.error',
+  'scheduler.pipeline_started',
+  'scheduler.pipeline_error',
+]
+
+const defaultNotificationAutomations = Object.fromEntries(
+  [...notificationAutomationDefinitions.map(({ id }) => id), ...legacyNotificationAutomationIds].map((id) => [id, {
+    enabled: id !== 'student_ce_reported',
+    sendToUser: true,
+    sendToAdmins: false,
+    customRecipients: '',
+  }]),
+) as Record<string, NotificationAutomationSetting>
 
 // Default settings for initial state
 const defaultSettings: Settings = {
@@ -49,9 +112,15 @@ const defaultSettings: Settings = {
   email_on_error: true,
   email_recipients: '',
   email_students_on_report: false,
+  notification_automations: defaultNotificationAutomations,
 }
 
 export function SettingsPage() {
+  const activeStateCode = useActiveStateCode()
+  const visibleNotificationAutomations = notificationAutomationDefinitions.filter(
+    ({ states }) => !states || states.includes(activeStateCode),
+  )
+  const hiddenStateAutomationCount = notificationAutomationDefinitions.length - visibleNotificationAutomations.length
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
@@ -86,6 +155,14 @@ export function SettingsPage() {
   }
 
   const handleSave = async () => {
+    for (const [eventType, automation] of Object.entries(config.notification_automations || {})) {
+      const recipients = automation.customRecipients.split(/[,;\n]+/).map((recipient) => recipient.trim()).filter(Boolean)
+      const invalid = recipients.find((recipient) => recipient.length > 254 || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(recipient))
+      if (invalid) {
+        setStatusMessage({ type: 'error', text: `Invalid custom recipient for ${eventType}: ${invalid}` })
+        return
+      }
+    }
     try {
       setIsSaving(true)
       const result = await saveSettings(config)
@@ -128,7 +205,10 @@ export function SettingsPage() {
     }
     try {
       setIsSendingTest(true)
-      const result = await sendNotificationTestEmail({ to })
+      const result = await sendNotificationTestEmail({
+        to,
+        includeStudentSample: config.notification_automations.student_ce_reported.enabled,
+      })
       if (result.success) {
         setStatusMessage({ type: 'success', text: `Preview emails sent to ${result.recipients}` })
       } else {
@@ -141,6 +221,25 @@ export function SettingsPage() {
     } finally {
       setIsSendingTest(false)
     }
+  }
+
+  const updateAutomation = (eventType: string, changes: Partial<NotificationAutomationSetting>) => {
+    setConfig((current) => ({
+      ...current,
+      ...(eventType === 'student_ce_reported' && typeof changes.enabled === 'boolean'
+        ? { email_students_on_report: changes.enabled }
+        : {}),
+      notification_automations: {
+        // Required alerts are filled in by the server; leaving them out keeps saves working
+        // against a server that does not know them yet.
+        ...Object.fromEntries(Object.entries(defaultNotificationAutomations).filter(([id]) => !requiredAutomationIds.has(id))),
+        ...current.notification_automations,
+        [eventType]: {
+          ...(current.notification_automations?.[eventType] || defaultNotificationAutomations[eventType]),
+          ...changes,
+        },
+      },
+    }))
   }
 
   if (isLoading) {
@@ -457,24 +556,77 @@ export function SettingsPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <Label>Email students when CE is reported</Label>
+              <Separator />
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold">Individual email automations</h3>
                   <p className="text-xs text-muted-foreground">
-                    After a successful LIVE post, email each student: "Your CE Credits Have Been Reported"
-                    with course, completion date, CE hours and state details.
-                    Dry runs never email students.
+                    Switch off a specific email type or adjust recipients. Save settings to apply your changes.
+                    {hiddenStateAutomationCount > 0 && (
+                      <> Showing settings for {activeStateCode} and all states; {hiddenStateAutomationCount} setting{hiddenStateAutomationCount === 1 ? '' : 's'} for other states {hiddenStateAutomationCount === 1 ? 'is' : 'are'} hidden.</>
+                    )}
                   </p>
                 </div>
-                <Switch
-                  checked={config.email_students_on_report === true}
-                  onCheckedChange={(v) => setConfig({ ...config, email_students_on_report: v })}
-                />
+                <div className="space-y-2">
+                  {visibleNotificationAutomations.map(({ id, title, description, required }) => {
+                    const automation = config.notification_automations?.[id] || defaultNotificationAutomations[id]
+                    return (
+                      <div key={id} className={`rounded-md border p-3 ${required ? 'border-red-200 bg-red-50/40' : ''}`}>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <Label>{title}</Label>
+                              {required && <Badge variant="outline" className="border-red-300 text-[10px] text-red-700">Always on</Badge>}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{description}</p>
+                          </div>
+                          <Switch
+                            checked={required ? true : automation.enabled}
+                            disabled={required}
+                            onCheckedChange={(enabled) => updateAutomation(id, { enabled })}
+                            aria-label={`Enable ${title}`}
+                          />
+                        </div>
+                        <details className="mt-2 border-t pt-2">
+                          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Recipient controls</summary>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            <label className="flex items-center justify-between gap-2 rounded-md border p-2 text-xs">
+                              <span>Use original recipient(s)</span>
+                              <Switch
+                                checked={automation.sendToUser}
+                                onCheckedChange={(sendToUser) => updateAutomation(id, { sendToUser })}
+                                aria-label={`Use original recipients for ${title}`}
+                              />
+                            </label>
+                            <label className="flex items-center justify-between gap-2 rounded-md border p-2 text-xs">
+                              <span>Also send to admin recipients</span>
+                              <Switch
+                                checked={automation.sendToAdmins}
+                                onCheckedChange={(sendToAdmins) => updateAutomation(id, { sendToAdmins })}
+                                aria-label={`Send to admin recipients for ${title}`}
+                              />
+                            </label>
+                            <div className="space-y-1.5 sm:col-span-2">
+                              <Label htmlFor={`custom-recipients-${id}`} className="text-xs">Additional custom recipients</Label>
+                              <Input
+                                id={`custom-recipients-${id}`}
+                                value={automation.customRecipients}
+                                onChange={(event) => updateAutomation(id, { customRecipients: event.target.value })}
+                                placeholder="person@example.com, another@example.com"
+                              />
+                              <p className="text-xs text-muted-foreground">Comma-, semicolon- or line-separated email addresses.</p>
+                            </div>
+                          </div>
+                        </details>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-muted-foreground">
-                  Send a sample run report and a sample student email (example data) to the recipients above.
+                  Send a sample run report and, when enabled, a sample student email (example data) to the recipients above.
                 </p>
                 <Button variant="outline" size="sm" onClick={handleSendTestEmail} disabled={isSendingTest}>
                   {isSendingTest ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
