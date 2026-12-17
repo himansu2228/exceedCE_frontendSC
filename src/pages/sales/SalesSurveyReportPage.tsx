@@ -61,6 +61,49 @@ const COMPARISON_COLORS = [
   '#9333ea',
 ]
 
+function wrapAxisLabelLines(text: string, maxChars = 34): string[] {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return ['']
+  const lines: string[] = []
+  let current = ''
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word
+    if (candidate.length <= maxChars || !current) {
+      current = candidate
+    } else {
+      lines.push(current)
+      current = word
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
+function FullCourseTick({
+  x = 0,
+  y = 0,
+  payload,
+  maxChars = 34,
+}: {
+  x?: number | string
+  y?: number | string
+  payload?: { value?: string }
+  maxChars?: number
+}) {
+  const lines = wrapAxisLabelLines(payload?.value || '', maxChars)
+  const lineHeight = 13
+  const startDy = -((lines.length - 1) * lineHeight) / 2 + 4
+  return (
+    <text x={x} y={y} textAnchor="end" fontSize={11} className="fill-slate-700">
+      {lines.map((line, index) => (
+        <tspan key={index} x={x} dy={index === 0 ? startDy : lineHeight}>
+          {line}
+        </tspan>
+      ))}
+    </text>
+  )
+}
+
 function ComparisonChartPanel({
   title,
   detail,
@@ -162,7 +205,6 @@ export function SalesSurveyReportPage() {
     reportRequest.current += 1
     setSelected('')
     setReport(null)
-    setDateRange({ fromDate: '', toDate: '' })
     setError('')
     setLoadingReport(false)
     setQuery('')
@@ -735,12 +777,10 @@ export function SalesSurveyReportPage() {
         </section>
       )}
 
-      {selected && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-          <p className="text-sm font-medium text-slate-600">Filter survey responses by date</p>
-          <DateRangeFilter value={dateRange} onChange={setDateRange} showLabels={false} showToday className="min-w-0" />
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+        <p className="text-sm font-medium text-slate-600">Filter survey responses by date</p>
+        <DateRangeFilter value={dateRange} onChange={setDateRange} showLabels={false} showToday className="min-w-0" />
+      </div>
 
       {error && <div role="alert" className="border-l-4 border-red-600 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
       {!selected && <section className="space-y-3" aria-label="Survey courses">
@@ -936,15 +976,25 @@ export function SalesSurveyReportPage() {
       </Dialog>
 
       <Dialog open={comparisonOpen} onOpenChange={setComparisonOpen}>
-        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-2rem)] max-w-6xl flex-col overflow-hidden">
-          <DialogHeader className="pr-6">
-            <DialogTitle className="flex items-center gap-2 text-xl font-semibold text-slate-950">
-              <GitCompareArrows className="h-5 w-5 text-teal-700" />
-              Course Survey Report Comparison
-            </DialogTitle>
-            <DialogDescription>
-              {comparedCourses.length} selected courses · {comparisonTotals.totalStudents} total student responses
-            </DialogDescription>
+        <DialogContent
+          className="flex max-h-[92dvh] w-[calc(100%-2rem)] max-w-6xl flex-col overflow-hidden"
+          onInteractOutside={(event) => {
+            if (event.target instanceof Element && event.target.closest('[data-radix-popper-content-wrapper]')) {
+              event.preventDefault()
+            }
+          }}
+        >
+          <DialogHeader className="flex flex-col gap-3 pr-6 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <DialogTitle className="flex items-center gap-2 text-xl font-semibold text-slate-950">
+                <GitCompareArrows className="h-5 w-5 text-teal-700" />
+                Course Survey Report Comparison
+              </DialogTitle>
+              <DialogDescription>
+                {comparedCourses.length} selected courses · {comparisonTotals.totalStudents} total student responses{selectedRangeLabel ? ` · ${selectedRangeLabel}` : ''}
+              </DialogDescription>
+            </div>
+            <DateRangeFilter value={dateRange} onChange={setDateRange} showLabels={false} showToday modal className="min-w-0 shrink-0" />
           </DialogHeader>
 
           {/* Quick selection chips & Add button inside dialog */}
@@ -1158,107 +1208,142 @@ export function SalesSurveyReportPage() {
           ) : (
             /* View Analytics */
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              <div className="grid gap-4 md:grid-cols-2">
-                <ComparisonChartPanel title="Student Responses by Course" detail="Total respondents per course version">
-                  <BarChart data={comparedCourses} margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
-                    <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="courseName"
-                      tick={{ fontSize: 11 }}
-                      tickFormatter={(name) => (name.length > 15 ? name.slice(0, 13) + '…' : name)}
-                    />
-                    <YAxis allowDecimals={false} />
-                    <Tooltip />
-                    <Bar dataKey="totalStudents" name="Students" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ComparisonChartPanel>
-
-                <ComparisonChartPanel title="Average Rating (/5 Scale)" detail="Overall weighted mean rating score">
-                  <BarChart
-                    data={comparedCourses.map((c) => ({
-                      courseName: c.courseName,
-                      avgRating: c.avgRating !== null ? Number(c.avgRating.toFixed(2)) : 0,
-                    }))}
-                    margin={{ top: 8, right: 16, bottom: 20, left: 0 }}
-                  >
-                    <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="courseName"
-                      tick={{ fontSize: 11 }}
-                      tickFormatter={(name) => (name.length > 15 ? name.slice(0, 13) + '…' : name)}
-                    />
-                    <YAxis domain={[0, 5]} />
-                    <Tooltip formatter={(value) => `${value} / 5`} />
-                    <ReferenceLine y={4.0} stroke="#ca8a04" strokeDasharray="3 3" label="Target (4.0)" />
-                    <Bar dataKey="avgRating" name="Average Rating" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ComparisonChartPanel>
-
-                <div className="md:col-span-2">
-                  <ComparisonChartPanel
-                    title="Low Rating Share (1-2 Stars %)"
-                    detail="Percentage of unsatisfactory & needs improvement ratings"
-                    chartHeight={260}
-                  >
-                    <BarChart
-                      data={comparedCourses.map((c) => ({
-                        courseName: c.courseName,
-                        lowSharePct: c.lowShare !== null ? Number((c.lowShare * 100).toFixed(1)) : 0,
-                      }))}
-                      margin={{ top: 8, right: 16, bottom: 20, left: 0 }}
+              {(() => {
+                const comparisonChartHeight = Math.max(280, comparedCourses.length * 56 + 56)
+                const stackedChartHeight = Math.max(320, comparedCourses.length * 56 + 72)
+                return (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <ComparisonChartPanel
+                      title="Student Responses by Course"
+                      detail="Total respondents per course version"
+                      chartHeight={comparisonChartHeight}
                     >
-                      <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                      <XAxis
-                        dataKey="courseName"
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={(name) => (name.length > 20 ? name.slice(0, 18) + '…' : name)}
-                      />
-                      <YAxis domain={[0, 100]} unit="%" />
-                      <Tooltip formatter={(value) => `${value}%`} />
-                      <ReferenceLine y={10} stroke="#dc2626" strokeDasharray="3 3" label="Threshold (10%)" />
-                      <Bar dataKey="lowSharePct" name="Low Rating %" fill="#dc2626" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ComparisonChartPanel>
-                </div>
+                      <BarChart layout="vertical" data={comparedCourses} margin={{ top: 12, right: 20, bottom: 8, left: 8 }}>
+                        <CartesianGrid stroke="#e2e8f0" horizontal={false} />
+                        <XAxis type="number" allowDecimals={false} />
+                        <YAxis
+                          type="category"
+                          dataKey="courseName"
+                          width={220}
+                          interval={0}
+                          tick={<FullCourseTick maxChars={32} />}
+                        />
+                        <Tooltip />
+                        <Bar dataKey="totalStudents" name="Students" fill="#0d9488" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ComparisonChartPanel>
 
-                <div className="md:col-span-2">
-                  <ComparisonChartPanel
-                    title="Rating Distribution (100% Stacked)"
-                    detail="Breakdown of star ratings across compared courses"
-                    chartHeight={300}
-                  >
-                    <BarChart
-                      data={comparedCourses.map((c) => {
-                        const tot = c.totalRatings || 1
-                        return {
+                    <ComparisonChartPanel
+                      title="Average Rating (/5 Scale)"
+                      detail="Overall weighted mean rating score"
+                      chartHeight={comparisonChartHeight}
+                    >
+                      <BarChart
+                        layout="vertical"
+                        data={comparedCourses.map((c) => ({
                           courseName: c.courseName,
-                          p1: (c.starCounts[0] / tot) * 100,
-                          p2: (c.starCounts[1] / tot) * 100,
-                          p3: (c.starCounts[2] / tot) * 100,
-                          p4: (c.starCounts[3] / tot) * 100,
-                          p5: (c.starCounts[4] / tot) * 100,
-                        }
-                      })}
-                      margin={{ top: 8, right: 16, bottom: 20, left: 0 }}
-                    >
-                      <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                      <XAxis
-                        dataKey="courseName"
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={(name) => (name.length > 20 ? name.slice(0, 18) + '…' : name)}
-                      />
-                      <YAxis domain={[0, 100]} unit="%" />
-                      <Tooltip formatter={(value) => `${Number(value).toFixed(1)}%`} />
-                      <Legend />
-                      <Bar dataKey="p1" name="1 Star" fill="#dc2626" stackId="a" />
-                      <Bar dataKey="p2" name="2 Stars" fill="#f97316" stackId="a" />
-                      <Bar dataKey="p3" name="3 Stars" fill="#16a34a" stackId="a" />
-                      <Bar dataKey="p4" name="4 Stars" fill="#7c3aed" stackId="a" />
-                      <Bar dataKey="p5" name="5 Stars" fill="#2563eb" stackId="a" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ComparisonChartPanel>
-                </div>
-              </div>
+                          avgRating: c.avgRating !== null ? Number(c.avgRating.toFixed(2)) : 0,
+                        }))}
+                        margin={{ top: 24, right: 20, bottom: 8, left: 8 }}
+                      >
+                        <CartesianGrid stroke="#e2e8f0" horizontal={false} />
+                        <XAxis type="number" domain={[0, 5]} />
+                        <YAxis
+                          type="category"
+                          dataKey="courseName"
+                          width={220}
+                          interval={0}
+                          tick={<FullCourseTick maxChars={32} />}
+                        />
+                        <Tooltip formatter={(value) => `${value} / 5`} />
+                        <ReferenceLine
+                          x={4.0}
+                          stroke="#ca8a04"
+                          strokeDasharray="3 3"
+                          label={{ value: 'Target (4.0)', position: 'top', fontSize: 11, fill: '#ca8a04' }}
+                        />
+                        <Bar dataKey="avgRating" name="Average Rating" fill="#2563eb" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ComparisonChartPanel>
+
+                    <div className="md:col-span-2">
+                      <ComparisonChartPanel
+                        title="Low Rating Share (1-2 Stars %)"
+                        detail="Percentage of unsatisfactory & needs improvement ratings"
+                        chartHeight={comparisonChartHeight}
+                      >
+                        <BarChart
+                          layout="vertical"
+                          data={comparedCourses.map((c) => ({
+                            courseName: c.courseName,
+                            lowSharePct: c.lowShare !== null ? Number((c.lowShare * 100).toFixed(1)) : 0,
+                          }))}
+                          margin={{ top: 24, right: 24, bottom: 8, left: 8 }}
+                        >
+                          <CartesianGrid stroke="#e2e8f0" horizontal={false} />
+                          <XAxis type="number" domain={[0, 100]} unit="%" />
+                          <YAxis
+                            type="category"
+                            dataKey="courseName"
+                            width={280}
+                            interval={0}
+                            tick={<FullCourseTick maxChars={44} />}
+                          />
+                          <Tooltip formatter={(value) => `${value}%`} />
+                          <ReferenceLine
+                            x={10}
+                            stroke="#dc2626"
+                            strokeDasharray="3 3"
+                            label={{ value: 'Threshold (10%)', position: 'top', fontSize: 11, fill: '#dc2626' }}
+                          />
+                          <Bar dataKey="lowSharePct" name="Low Rating %" fill="#dc2626" radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                      </ComparisonChartPanel>
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <ComparisonChartPanel
+                        title="Rating Distribution (100% Stacked)"
+                        detail="Breakdown of star ratings across compared courses"
+                        chartHeight={stackedChartHeight}
+                      >
+                        <BarChart
+                          layout="vertical"
+                          data={comparedCourses.map((c) => {
+                            const tot = c.totalRatings || 1
+                            return {
+                              courseName: c.courseName,
+                              p1: (c.starCounts[0] / tot) * 100,
+                              p2: (c.starCounts[1] / tot) * 100,
+                              p3: (c.starCounts[2] / tot) * 100,
+                              p4: (c.starCounts[3] / tot) * 100,
+                              p5: (c.starCounts[4] / tot) * 100,
+                            }
+                          })}
+                          margin={{ top: 12, right: 24, bottom: 8, left: 8 }}
+                        >
+                          <CartesianGrid stroke="#e2e8f0" horizontal={false} />
+                          <XAxis type="number" domain={[0, 100]} unit="%" />
+                          <YAxis
+                            type="category"
+                            dataKey="courseName"
+                            width={280}
+                            interval={0}
+                            tick={<FullCourseTick maxChars={44} />}
+                          />
+                          <Tooltip formatter={(value) => `${Number(value).toFixed(1)}%`} />
+                          <Legend />
+                          <Bar dataKey="p1" name="1 Star" fill="#dc2626" stackId="a" />
+                          <Bar dataKey="p2" name="2 Stars" fill="#f97316" stackId="a" />
+                          <Bar dataKey="p3" name="3 Stars" fill="#16a34a" stackId="a" />
+                          <Bar dataKey="p4" name="4 Stars" fill="#7c3aed" stackId="a" />
+                          <Bar dataKey="p5" name="5 Stars" fill="#2563eb" stackId="a" radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                      </ComparisonChartPanel>
+                    </div>
+                  </div>
+                )
+              })()}
             </div>
           )}
 

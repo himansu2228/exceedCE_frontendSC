@@ -28,7 +28,6 @@ import {
   type PartnerReportSettings,
   type ReportFrequency,
 } from '@/lib/api'
-import { TopScrollbarContainer } from '@/components/ui/top-scrollbar'
 
 const WEEKDAY_OPTIONS = [
   { value: '0', label: 'Sunday' },
@@ -39,6 +38,23 @@ const WEEKDAY_OPTIONS = [
   { value: '5', label: 'Friday' },
   { value: '6', label: 'Saturday' },
 ]
+
+const PARTNER_REPORT_COLUMNS = [
+  { label: 'Date', widthClass: 'w-[82px]', alignClass: 'px-2 text-left' },
+  { label: 'Order ID', widthClass: 'w-[62px]', alignClass: 'px-2 text-left' },
+  { label: 'Customer', widthClass: 'w-[11%]', alignClass: 'px-2 text-left' },
+  { label: 'Product Title', widthClass: 'w-[16%]', alignClass: 'px-2 text-left' },
+  { label: 'State', widthClass: 'w-[46px]', alignClass: 'px-1.5 text-center' },
+  { label: 'Qty', widthClass: 'w-[38px]', alignClass: 'px-1.5 text-center' },
+  { label: 'Gross Sale', widthClass: 'w-[70px]', alignClass: 'px-2 text-right' },
+  { label: 'Discounts', widthClass: 'w-[68px]', alignClass: 'px-2 text-right text-slate-500' },
+  { label: 'Refunds', widthClass: 'w-[64px]', alignClass: 'px-2 text-right text-slate-500' },
+  { label: 'Net Sales', widthClass: 'w-[68px]', alignClass: 'px-2 text-right text-emerald-700' },
+  { label: 'Stripe Fee', widthClass: 'w-[64px]', alignClass: 'px-2 text-right text-amber-700' },
+  { label: 'Partner Share', widthClass: 'w-[72px]', alignClass: 'px-2 text-right text-blue-700' },
+  { label: 'Remittance', widthClass: 'w-[78px]', alignClass: 'px-2 text-right font-bold text-slate-900' },
+  { label: 'Stripe Txn ID', widthClass: 'w-[12%]', alignClass: 'px-2 text-left' },
+] as const
 
 function formatUSD(value: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -613,67 +629,61 @@ export function SalesPartnerReportsPage() {
               <p className="mt-1 text-xs text-muted-foreground">Try selecting a different partner or adjusting the date range filter.</p>
             </div>
           ) : (
-            <TopScrollbarContainer className="max-h-[70vh] overflow-auto">
-              <table className="w-full min-w-[1400px] text-xs sm:text-sm">
-                <thead className="bg-blue-50 text-xs uppercase tracking-wider text-slate-500 border-b">
+            <div className="max-h-[70vh] w-full overflow-auto">
+              <table className="w-full table-fixed text-xs">
+                <thead className="sticky top-0 z-10 border-b bg-blue-50 text-[11px] uppercase tracking-wider text-slate-500 shadow-[0_1px_0_0_rgb(226,232,240)]">
                   <tr>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Date</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Order ID</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Customer</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold max-w-[280px]">Product Title</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-center font-semibold">State</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-center font-semibold">Qty</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold">Gross Sale</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-right font-semibold text-slate-500">Discounts</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-3 py-3 text-right font-semibold text-slate-500">Refunds</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-emerald-700">Net Sales</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-amber-700">Stripe Fee</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-semibold text-blue-700">Partner Share</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-right font-bold text-slate-900">Remittance</th>
-                    <th className="sticky top-0 z-10 bg-blue-50 px-4 py-3 text-left font-semibold">Stripe Transaction ID</th>
+                    {PARTNER_REPORT_COLUMNS.map((col) => (
+                      <th key={col.label} className={`${col.widthClass} ${col.alignClass} py-2.5 font-semibold`}>{col.label}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {reportData.items.map((item, idx) => (
                     <tr key={item.itemId || item.orderId || idx} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{item.date}</td>
-                      <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="px-2 py-2.5 text-slate-600 whitespace-nowrap">{item.date}</td>
+                      <td className="px-2 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
                         {item.orderId ? `#${item.orderId}` : '—'}
                       </td>
-                      <td className="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">{item.customer}</td>
-                      <td className="px-4 py-3 text-slate-700 max-w-[280px] truncate">{item.productName}</td>
-                      <td className="px-3 py-3 text-center font-medium text-slate-600">{item.state}</td>
-                      <td className="px-3 py-3 text-center font-medium text-slate-600">{item.quantity}</td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-900">{formatUSD(item.grossSale)}</td>
-                      <td className="px-3 py-3 text-right text-slate-500">{formatUSD(item.discounts || 0)}</td>
-                      <td className="px-3 py-3 text-right text-slate-500">{formatUSD(item.refunds || 0)}</td>
-                      <td className="px-4 py-3 text-right font-medium text-emerald-700">{formatUSD(item.netSales || item.grossSale)}</td>
-                      <td className="px-4 py-3 text-right text-amber-700">{formatUSD(item.stripeFee)}</td>
-                      <td className="px-4 py-3 text-right text-blue-700 font-medium">{item.partnerShare === null ? '' : formatUSD(item.partnerShare)}</td>
-                      <td className="px-4 py-3 text-right font-bold text-blue-700 bg-blue-50/30">
+                      <td className="px-2 py-2.5 font-medium text-slate-900 truncate" title={item.customer}>{item.customer}</td>
+                      <td className="px-2 py-2.5 text-slate-700 truncate" title={item.productName}>{item.productName}</td>
+                      <td className="px-1.5 py-2.5 text-center font-medium text-slate-600">{item.state}</td>
+                      <td className="px-1.5 py-2.5 text-center font-medium text-slate-600">{item.quantity}</td>
+                      <td className="px-2 py-2.5 text-right font-medium text-slate-900 whitespace-nowrap">{formatUSD(item.grossSale)}</td>
+                      <td className="px-2 py-2.5 text-right text-slate-500 whitespace-nowrap">{formatUSD(item.discounts || 0)}</td>
+                      <td className="px-2 py-2.5 text-right text-slate-500 whitespace-nowrap">{formatUSD(item.refunds || 0)}</td>
+                      <td className="px-2 py-2.5 text-right font-medium text-emerald-700 whitespace-nowrap">{formatUSD(item.netSales || item.grossSale)}</td>
+                      <td className="px-2 py-2.5 text-right text-amber-700 whitespace-nowrap">{formatUSD(item.stripeFee)}</td>
+                      <td className="px-2 py-2.5 text-right text-blue-700 font-medium whitespace-nowrap">{item.partnerShare === null ? '' : formatUSD(item.partnerShare)}</td>
+                      <td className="px-2 py-2.5 text-right font-bold text-blue-700 bg-blue-50/30 whitespace-nowrap">
                         {formatUSD(item.remittanceFromStripe)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">{item.stripeChargeId || '—'}</td>
+                      <td className="px-2 py-2.5 font-mono text-[11px] text-slate-600 truncate" title={item.stripeChargeId || ''}>{item.stripeChargeId || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot className="bg-slate-50 font-bold border-t-2 border-slate-200">
                   <tr>
-                    <td colSpan={6} className="px-4 py-3 text-slate-900">Total Summary</td>
-                    <td className="px-4 py-3 text-right text-slate-900">{formatUSD(reportData.summary.totalGrossSale)}</td>
-                    <td className="px-3 py-3 text-right text-slate-500">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.discounts || 0), 0))}</td>
-                    <td className="px-3 py-3 text-right text-slate-500">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.refunds || 0), 0))}</td>
-                    <td className="px-4 py-3 text-right text-emerald-700">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.netSales || item.grossSale || 0), 0))}</td>
-                    <td className="px-4 py-3 text-right text-amber-700">{formatUSD(reportData.summary.totalStripeFees)}</td>
-                    <td className="px-4 py-3 text-right text-blue-700">{formatUSD(reportData.summary.totalPartnerShare)}</td>
-                    <td className="px-4 py-3 text-right text-blue-700 bg-blue-100/60 font-extrabold text-sm">
+                    <td colSpan={6} className="px-2 py-2.5 text-slate-900">Total Summary</td>
+                    <td className="px-2 py-2.5 text-right text-slate-900 whitespace-nowrap">{formatUSD(reportData.summary.totalGrossSale)}</td>
+                    <td className="px-2 py-2.5 text-right text-slate-500 whitespace-nowrap">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.discounts || 0), 0))}</td>
+                    <td className="px-2 py-2.5 text-right text-slate-500 whitespace-nowrap">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.refunds || 0), 0))}</td>
+                    <td className="px-2 py-2.5 text-right text-emerald-700 whitespace-nowrap">{formatUSD(reportData.items.reduce((sum, item) => sum + Number(item.netSales || item.grossSale || 0), 0))}</td>
+                    <td className="px-2 py-2.5 text-right text-amber-700 whitespace-nowrap">{formatUSD(reportData.summary.totalStripeFees)}</td>
+                    <td className="px-2 py-2.5 text-right text-blue-700 whitespace-nowrap">{formatUSD(reportData.summary.totalPartnerShare)}</td>
+                    <td className="px-2 py-2.5 text-right text-blue-700 bg-blue-100/60 font-extrabold whitespace-nowrap">
                       {formatUSD(reportData.summary.totalRemittanceFromStripe)}
                     </td>
-                    <td className="px-4 py-3"></td>
+                    <td className="px-2 py-2.5"></td>
+                  </tr>
+                  <tr className="border-t border-slate-200 bg-blue-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {PARTNER_REPORT_COLUMNS.map((col) => (
+                      <td key={col.label} className={`${col.alignClass} py-2`}>{col.label}</td>
+                    ))}
                   </tr>
                 </tfoot>
               </table>
-            </TopScrollbarContainer>
+            </div>
           )}
         </CardContent>
       </Card>

@@ -478,10 +478,34 @@ export interface CourseEvaluationsResponse {
   }>
 }
 
+export interface CourseSeatTimeAverage {
+  courseId?: number
+  courseName?: string
+  averageMinutes: number | null
+  completedLearners: number
+  learnersWithTime: number
+  learners: Array<{
+    name: string
+    status: string
+    timeSpent: string
+  }>
+}
+
+export interface CourseSeatTimeResponse {
+  averagesByCourse: Record<string, CourseSeatTimeAverage>
+  failedCourseIds: string[]
+}
+
 export async function getCourseEvaluations(refresh = false): Promise<CourseEvaluationsResponse> {
   const endpoint = `/sales/course-evaluations${refresh ? '?refresh=true' : ''}`
   if (refresh) invalidateApiCache('/sales/course-evaluations')
   return fetchApi<CourseEvaluationsResponse>(endpoint, { timeoutMs: 180000 })
+}
+
+export async function getCourseSeatTimeAverages(refresh = false): Promise<CourseSeatTimeResponse> {
+  const endpoint = `/sales/course-evaluations/seat-time${refresh ? '?refresh=true' : ''}`
+  if (refresh) invalidateApiCache('/sales/course-evaluations/seat-time')
+  return fetchApi<CourseSeatTimeResponse>(endpoint, { timeoutMs: 300000 })
 }
 
 export interface SurveyCourse {
@@ -2390,6 +2414,57 @@ export interface CbaCompletionFunnel {
 
 export async function getCbaCompletionFunnel(): Promise<CbaCompletionFunnel> {
   return fetchApi<CbaCompletionFunnel>('/completions/cba-funnel')
+}
+
+export interface CourseCompletionCatalogItem {
+  id: number
+  name: string
+}
+
+export interface CourseCompletionCourseStat {
+  id: number
+  name: string
+  enrolled: number
+  started: number
+  completed: number
+}
+
+export interface CourseCompletionRow extends CbaFunnelCompletion {
+  course_id?: number
+}
+
+export interface CourseCompletionsFunnel {
+  selectedCourses: CourseCompletionCatalogItem[]
+  failedCourses: Array<{ id: number; name: string; error: string }>
+  enrolled: number
+  started: number
+  completed: number
+  totalCompletionRecords: number
+  courseStats: CourseCompletionCourseStat[]
+  students: {
+    enrolled: CbaFunnelStudent[]
+    started: CbaFunnelStudent[]
+    completed: CbaFunnelStudent[]
+  }
+  completions: CourseCompletionRow[]
+  meta: { note: string }
+  syncedAt: string
+}
+
+export async function getCourseCompletionCatalog(refresh = false): Promise<{ courses: CourseCompletionCatalogItem[] }> {
+  const query = refresh ? '?refresh=true' : ''
+  return fetchApi<{ courses: CourseCompletionCatalogItem[] }>(`/sales/course-completions/courses${query}`)
+}
+
+export async function getCourseCompletionsFunnel(
+  courseIds: number[] | 'all',
+  refresh = false,
+): Promise<CourseCompletionsFunnel> {
+  return fetchApi<CourseCompletionsFunnel>('/sales/course-completions/funnel', {
+    method: 'POST',
+    body: JSON.stringify({ courseIds, refresh }),
+    timeoutMs: 300000,
+  })
 }
 
 export interface PartnerConfig {
