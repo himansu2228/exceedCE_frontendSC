@@ -78,6 +78,7 @@ const getSuperAdminSalesItems = (): NavItem[] => {
     { path: '/sales/customers', icon: Users2, label: 'Customers' },
     { path: '/sales/license-renewals', icon: BadgeCheck, label: 'License Renewals' },
     { path: '/sales/products', icon: Boxes, label: 'Products / Courses' },
+    { path: '/sales/course-completions', icon: CalendarCheck2, label: 'Course Completions' },
     { path: '/sales/revenue', icon: Wallet, label: 'Revenue' },
     { path: '/sales/transactions', icon: Receipt, label: 'Transactions' },
     { path: '/sales/refunds', icon: RotateCcw, label: 'Refunds' },

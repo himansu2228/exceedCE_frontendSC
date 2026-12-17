@@ -284,7 +284,7 @@ export function SalesUpcomingClassesPage() {
         <div>
           <p className="text-xs font-semibold uppercase text-blue-700">Instructor rosters</p>
           <h1 className="mt-1 text-2xl font-semibold text-slate-950">Upcoming classes</h1>
-          <p className="mt-1 text-sm text-slate-600">NC calendar classes and automatically matched Donald/Cheryl courses with current LMS enrollments.</p>
+          <p className="mt-1 text-sm text-slate-600">NC calendar classes and automatically matched Donald/Cheryl courses with current LMS enrollments (shows today and future classes only).</p>
           {selectedRangeLabel ? (
             <p className="mt-1 break-words text-xs font-medium text-blue-700">{selectedRangeLabel}</p>
           ) : null}
@@ -295,6 +295,7 @@ export function SalesUpcomingClassesPage() {
             onChange={setDateRange}
             showLabels={false}
             showToday
+            futureOnly
             className="w-full sm:w-auto [&>div]:min-w-0 sm:[&>div]:min-w-[300px]"
           />
           <Button variant="outline" onClick={() => void loadClasses()} disabled={loading} aria-label="Refresh schedule">
@@ -441,7 +442,13 @@ export function SalesUpcomingClassesPage() {
                   </tr>
                 ))}
                 {!loading && filteredClasses.length === 0 && (
-                  <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-500">No upcoming NC classes found.</td></tr>
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                      {dateRange.fromDate || dateRange.toDate
+                        ? 'No upcoming NC classes found for the selected dates (shows future classes only).'
+                        : 'No upcoming NC classes found (shows future classes only).'}
+                    </td>
+                  </tr>
                 )}
                 {loading && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-500">Loading schedule and enrollment counts…</td></tr>}
               </tbody>
@@ -481,15 +488,19 @@ export function SalesUpcomingClassesPage() {
                     </tr>
                   ))}
                   {!loading && filteredInstructorClasses.length === 0 && (
-                    <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-600">No future ExceedCE courses matched this instructor&apos;s course-name rules.</td></tr>
+                    <tr>
+                      <td colSpan={4} className="px-4 py-8 text-center text-slate-600">
+                        {dateRange.fromDate || dateRange.toDate
+                          ? 'No upcoming classes found for the selected dates (shows future classes only).'
+                          : 'No upcoming classes found (shows future classes only).'}
+                      </td>
+                    </tr>
                   )}
                   {loading && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-500">Loading ExceedCE classes and enrollments…</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
-
-          <p className="text-xs text-slate-500">NC uses the NC calendar. Donald and Cheryl are matched by the client&apos;s course-title rules; class times are read from titles and rosters come from LMS enrollments.</p>
         </CardContent>
       </Card>
 

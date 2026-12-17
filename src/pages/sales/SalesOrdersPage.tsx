@@ -111,6 +111,7 @@ export function SalesOrdersPage() {
                   <TableHead><SortHeader label="Order" sortKey="orderNumber" options={DATE_SORT} {...sortProps} /></TableHead>
                   <TableHead><SortHeader label="Date" sortKey="orderDate" options={DATE_SORT} {...sortProps} /></TableHead>
                   <TableHead><SortHeader label="Customer" sortKey="customer" options={TEXT_SORT} {...sortProps} /></TableHead>
+                  <TableHead>Ordered Item(s)</TableHead>
                   <TableHead><SortHeader label="Status" sortKey="status" options={ORDER_STATUS_SORT} {...sortProps} /></TableHead>
                   <TableHead><SortHeader label="Amount" sortKey="amount" options={NUMBER_SORT} {...sortProps} /></TableHead>
                   <TableHead><SortHeader label="Tax" sortKey="tax" options={NUMBER_SORT} {...sortProps} /></TableHead>
@@ -122,7 +123,7 @@ export function SalesOrdersPage() {
               <TableBody>
                 {rows.length === 0 && !loading ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-muted-foreground">No orders found</TableCell>
+                    <TableCell colSpan={10} className="text-center text-muted-foreground">No orders found</TableCell>
                   </TableRow>
                 ) : (
                   rows.map((row) => (
@@ -132,6 +133,17 @@ export function SalesOrdersPage() {
                       <TableCell>
                         <p className="font-medium">{row.customer?.fullName || '-'}</p>
                         <p className="text-xs text-muted-foreground">{row.customer?.email || '-'}</p>
+                      </TableCell>
+                      <TableCell className="max-w-72 text-slate-700">
+                        {row.items.length > 0 ? (
+                          <div className="space-y-0.5">
+                            {row.items.map((item) => (
+                              <p key={item.id} className="break-words">
+                                {item.productTitle || '-'}{item.quantity > 1 ? ` × ${item.quantity}` : ''}
+                              </p>
+                            ))}
+                          </div>
+                        ) : '-'}
                       </TableCell>
                       <TableCell><StatusBadge status={row.status} displayStatus={row.displayStatus} /></TableCell>
                       <TableCell>{formatCurrency(row.total, row.currency)}</TableCell>

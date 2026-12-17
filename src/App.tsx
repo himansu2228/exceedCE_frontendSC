@@ -16,6 +16,7 @@ import {
   SalesCustomersPage,
   SalesLicenseRenewalsPage,
   SalesProductsPage,
+  SalesCourseCompletionsPage,
   SalesRevenuePage,
   SalesTransactionsPage,
   SalesRefundsPage,
@@ -140,6 +141,7 @@ function App() {
               <Route path="sales/customers" element={<SalesCustomersPage />} />
               <Route path="sales/license-renewals" element={<SalesLicenseRenewalsPage />} />
               <Route path="sales/products" element={<SalesProductsPage />} />
+              <Route path="sales/course-completions" element={<SalesCourseCompletionsPage />} />
               <Route path="sales/revenue" element={<SalesRevenuePage />} />
               <Route path="sales/transactions" element={<SalesTransactionsPage />} />
               <Route path="sales/refunds" element={<SalesRefundsPage />} />
