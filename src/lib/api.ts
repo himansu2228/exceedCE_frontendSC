@@ -2645,3 +2645,85 @@ export async function getPartnerReconciliationReportApi(params: {
 
   return fetchApi<PartnerReportResponse>(`/sales/partner-report?${queryParams.toString()}`)
 }
+
+// ---------------------------------------------------------------------------
+// LLR SC proxies (Settings > LLR proxies). The server never returns passwords.
+
+export interface LlrProxy {
+  id: string
+  label: string
+  server: string
+  username: string
+  hasPassword: boolean
+  priority: number
+  enabled: boolean
+  lastCheckedAt: string | null
+  lastOk: boolean | null
+  lastError: string | null
+  lastLatencyMs: number | null
+}
+
+export interface LlrProxyStatus {
+  reachable?: boolean
+  checkedAt?: string
+  via?: string | null
+  error?: string | null
+  unreachableSince?: string | null
+  lastAlertAt?: string | null
+}
+
+export interface LlrProxyOverview {
+  proxies: LlrProxy[]
+  serverDefault: { label: string; configured: boolean }
+  status: LlrProxyStatus
+  maxProxies: number
+}
+
+export interface LlrProxyTestResult {
+  ok: boolean
+  error: string | null
+  latencyMs: number
+  via: string
+}
+
+export interface LlrProxyInput {
+  label?: string
+  server?: string
+  username?: string
+  password?: string
+  clearPassword?: boolean
+  enabled?: boolean
+}
+
+// A check opens a real browser per proxy (up to ~30 s each), so allow longer than the default.
+const LLR_CHECK_TIMEOUT_MS = 5 * 60 * 1000
+
+export async function getLlrProxies(): Promise<LlrProxyOverview> {
+  return fetchApi<LlrProxyOverview>('/llr-proxies')
+}
+
+export async function createLlrProxy(input: LlrProxyInput): Promise<LlrProxyOverview> {
+  return fetchApi<LlrProxyOverview>('/llr-proxies', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export async function updateLlrProxy(id: string, input: LlrProxyInput): Promise<LlrProxyOverview> {
+  return fetchApi<LlrProxyOverview>(`/llr-proxies/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) })
+}
+
+export async function deleteLlrProxy(id: string): Promise<LlrProxyOverview> {
+  return fetchApi<LlrProxyOverview>(`/llr-proxies/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function reorderLlrProxies(ids: string[]): Promise<LlrProxyOverview> {
+  return fetchApi<LlrProxyOverview>('/llr-proxies/order', { method: 'PUT', body: JSON.stringify({ ids }) })
+}
+
+/** Test a proxy: a saved one ({ id }), typed details ({ server, ... }) or the server default. */
+export async function testLlrProxy(input: { id?: string; server?: string; username?: string; password?: string; serverDefault?: boolean }): Promise<LlrProxyTestResult> {
+  return fetchApi<LlrProxyTestResult>('/llr-proxies/test', { method: 'POST', body: JSON.stringify(input), timeoutMs: LLR_CHECK_TIMEOUT_MS })
+}
+
+/** Check the list the way a pipeline run does and refresh the saved LLR status. */
+export async function checkLlrProxies(): Promise<LlrProxyOverview & { reachable: boolean; via: string | null; attempts: Array<{ label: string; error: string }> }> {
+  return fetchApi('/llr-proxies/check', { method: 'POST', timeoutMs: LLR_CHECK_TIMEOUT_MS })
+}
