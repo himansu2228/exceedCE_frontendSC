@@ -2727,3 +2727,44 @@ export async function testLlrProxy(input: { id?: string; server?: string; userna
 export async function checkLlrProxies(): Promise<LlrProxyOverview & { reachable: boolean; via: string | null; attempts: Array<{ label: string; error: string }> }> {
   return fetchApi('/llr-proxies/check', { method: 'POST', timeoutMs: LLR_CHECK_TIMEOUT_MS })
 }
+
+// ---------------------------------------------------------------------------
+// CE Broker API token (Settings > CE Broker). The server never returns the token itself.
+
+export interface CebTokenStatus {
+  hasSavedToken: boolean
+  hasEnvironmentToken: boolean
+  source: 'portal-login' | 'environment' | null
+  obtainedAt: string | null
+  ageDays: number | null
+  refreshAfterDays: number
+  lastCheckAt: string | null
+  lastOk: boolean | null
+  lastError: string | null
+  lastAttemptAt: string | null
+  autoRefreshConfigured: boolean
+}
+
+export interface CebTokenActionResult {
+  ok: boolean | null
+  source?: string
+  refreshed?: boolean
+  error?: string
+  warning?: string
+  status: CebTokenStatus
+}
+
+// A refresh opens a browser and logs in to the CE Broker portal: allow up to 3 minutes.
+const CEB_TOKEN_TIMEOUT_MS = 3 * 60 * 1000
+
+export async function getCebTokenStatus(): Promise<CebTokenStatus> {
+  return fetchApi<CebTokenStatus>('/ceb-token')
+}
+
+export async function checkCebToken(): Promise<CebTokenActionResult> {
+  return fetchApi<CebTokenActionResult>('/ceb-token/check', { method: 'POST', timeoutMs: CEB_TOKEN_TIMEOUT_MS })
+}
+
+export async function refreshCebToken(): Promise<CebTokenActionResult> {
+  return fetchApi<CebTokenActionResult>('/ceb-token/refresh', { method: 'POST', timeoutMs: CEB_TOKEN_TIMEOUT_MS })
+}
