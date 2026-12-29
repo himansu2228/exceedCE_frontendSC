@@ -92,7 +92,7 @@ export function CebTokenCard() {
                 ? <Badge variant="outline">On</Badge>
                 : <Badge variant="secondary">Off: portal username/password not set</Badge>}
             </div>
-            {status.lastError && (
+            {status.lastError && !message && (
               <p className="break-words text-xs text-destructive sm:col-span-2">Last problem: {status.lastError}</p>
             )}
           </div>
