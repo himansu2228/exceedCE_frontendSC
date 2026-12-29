@@ -32,6 +32,7 @@ import { useActiveStateCode } from '@/lib/useActiveStateCode'
 import { getSettings, saveSettings, resetSettings, sendNotificationTestEmail, type NotificationAutomationSetting, type Settings } from '@/lib/api'
 import { getTenantAccessProfile } from '@/lib/auth'
 import { LlrProxySettings } from '@/components/settings/LlrProxySettings'
+import { CebTokenCard } from '@/components/settings/CebTokenCard'
 
 type NotificationAutomationDefinition = {
   id: string
@@ -416,7 +417,8 @@ export function SettingsPage() {
         </TabsContent>
 
         {/* CE Broker Settings */}
-        <TabsContent value="cebroker">
+        <TabsContent value="cebroker" className="space-y-6">
+          {showLlrProxies && <CebTokenCard />}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
