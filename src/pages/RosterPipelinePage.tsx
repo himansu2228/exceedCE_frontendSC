@@ -32,8 +32,6 @@ import {
 } from 'lucide-react'
 import { apiUrl, authFetch, getPipelineFlow, getRosterVerificationStatus, resolveRosterVerification, type RosterVerificationStatus, type StateAutomationFlow } from '@/lib/api'
 import { getPortalSubmitGate } from '@/lib/ceBrokerPipeline'
-import { getLlrProxies, type LlrProxyStatus } from '@/lib/api'
-import { useActiveStateCode } from '@/lib/useActiveStateCode'
 import { PaginationControls } from '@/components/ui/pagination-controls'
 
 // Roster Pipeline step type
@@ -145,18 +143,6 @@ interface HistoryEntry {
 export function RosterPipelinePage() {
   const [isRunning, setIsRunning] = useState(false)
   const [dryRun, setDryRun] = useState(true)
-  const activeStateCode = useActiveStateCode()
-  // South Carolina only: whether LLR SC (needed for multi-profession licenses) was reachable at the last check.
-  const [llrStatus, setLlrStatus] = useState<LlrProxyStatus | null>(null)
-
-  useEffect(() => {
-    if (activeStateCode !== 'SC') return
-    let cancelled = false
-    getLlrProxies()
-      .then((overview) => { if (!cancelled) setLlrStatus(overview.status) })
-      .catch(() => { if (!cancelled) setLlrStatus(null) })
-    return () => { cancelled = true }
-  }, [activeStateCode, isRunning])
   const [flow, setFlow] = useState<StateAutomationFlow | null>(null)
   const portal = flow?.portal ?? null
 
@@ -642,19 +628,6 @@ export function RosterPipelinePage() {
                     {verification?.required ? 'Required' : 'Clear'}
                   </Badge>
                 </div>
-                {activeStateCode === 'SC' && llrStatus && (
-                  <div className="flex items-center justify-between" title={llrStatus.reachable === false ? (llrStatus.error || '') : (llrStatus.via ? `Through ${llrStatus.via}` : '')}>
-                    <span className="text-sm text-muted-foreground">LLR SC</span>
-                    <Badge variant={llrStatus.reachable === true ? 'success' : llrStatus.reachable === false ? 'destructive' : 'secondary'}>
-                      {llrStatus.reachable === true ? 'Reachable' : llrStatus.reachable === false ? 'Not reachable' : 'Not checked'}
-                    </Badge>
-                  </div>
-                )}
-                {activeStateCode === 'SC' && llrStatus?.reachable === false && (
-                  <p className="text-xs text-muted-foreground">
-                    Licenses with more than one profession are skipped for manual review and retried on later runs. Add or fix a US proxy under Settings &gt; LLR proxies.
-                  </p>
-                )}
               </CardContent>
             </Card>
           </div>
