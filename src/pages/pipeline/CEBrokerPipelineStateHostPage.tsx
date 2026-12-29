@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getActiveState, getTenantAccessProfile } from '@/lib/auth'
 import { toPipelineStateCode, type PipelineStateCode } from '@/lib/ceBrokerPipeline'
 import { CEBrokerPipelinePage } from '@/pages/CEBrokerPipelinePage'
+import { LlrStatusNotice } from '@/components/settings/LlrStatusNotice'
 
 export function CEBrokerPipelineStateHostPage() {
   const [activeStateCode, setActiveStateCode] = useState<PipelineStateCode>(() => {
@@ -34,5 +35,10 @@ export function CEBrokerPipelineStateHostPage() {
     }
   }, [])
 
-  return <CEBrokerPipelinePage forcedStateCode={activeStateCode} />
+  return (
+    <>
+      {activeStateCode === 'SC' && <LlrStatusNotice />}
+      <CEBrokerPipelinePage forcedStateCode={activeStateCode} />
+    </>
+  )
 }
