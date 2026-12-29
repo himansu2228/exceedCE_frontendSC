@@ -30,6 +30,8 @@ import {
 } from 'lucide-react'
 import { useActiveStateCode } from '@/lib/useActiveStateCode'
 import { getSettings, saveSettings, resetSettings, sendNotificationTestEmail, type NotificationAutomationSetting, type Settings } from '@/lib/api'
+import { getTenantAccessProfile } from '@/lib/auth'
+import { LlrProxySettings } from '@/components/settings/LlrProxySettings'
 
 type NotificationAutomationDefinition = {
   id: string
@@ -117,6 +119,8 @@ const defaultSettings: Settings = {
 
 export function SettingsPage() {
   const activeStateCode = useActiveStateCode()
+  // LLR SC proxies only matter for South Carolina runs.
+  const showLlrProxies = activeStateCode === 'SC' || getTenantAccessProfile().isSuperAdmin
   const visibleNotificationAutomations = notificationAutomationDefinitions.filter(
     ({ states }) => !states || states.includes(activeStateCode),
   )
@@ -259,6 +263,7 @@ export function SettingsPage() {
           <TabsTrigger value="exceedce">ExceedCE</TabsTrigger>
           <TabsTrigger value="cebroker">CE Broker</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          {showLlrProxies && <TabsTrigger value="llr-proxies">LLR proxies</TabsTrigger>}
         </TabsList>
 
         {/* General Settings */}
@@ -636,6 +641,12 @@ export function SettingsPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {showLlrProxies && (
+          <TabsContent value="llr-proxies">
+            <LlrProxySettings />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* Save Button */}
